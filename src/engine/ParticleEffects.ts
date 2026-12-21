@@ -98,19 +98,25 @@ export class FormParticleSystem {
     this.equalizerMaterial.color.setHex(theme.particleHex);
   }
 
-  /** Dramatic form-specific 3D particle burst (lightning staves, iris petals, frost crystals, golden petals, crimson waves) */
+  /** Dramatic form-specific 3D particle burst (musical notes, iris/rose petals, dragon feathers, ocean foam, beast embers, crimson waves) */
   public triggerFormTransitionBurst(formId: FormId) {
     this.setFormTheme(formId);
-    const theme = SELENA_FORMS[formId].theme;
+    const form = SELENA_FORMS[formId];
+    const theme = form.theme;
+    const style = form.particleStyle;
 
     const count = 34;
     for (let i = 0; i < count; i++) {
       const geoIndex =
-        formId === 'capriccio' || formId === 'opera'
+        style === 'petals' || style === 'ocean'
           ? 1
-          : formId === 'siren'
+          : style === 'crimson_wave'
             ? 2
-            : 0;
+            : style === 'beast_ember'
+              ? i % 2 === 0
+                ? 2
+                : 0
+              : 0;
       const mat = new THREE.MeshBasicMaterial({
         color: i % 3 === 0 ? theme.secondaryParticleHex : theme.particleHex,
         transparent: true,
@@ -131,6 +137,13 @@ export class FormParticleSystem {
       const scale = 0.7 + Math.random() * 0.9;
       mesh.scale.setScalar(scale);
 
+      const spiralSpeed =
+        style === 'crimson_wave' || style === 'dragon_crimson' || style === 'beast_ember' || formId === 'tempest'
+          ? 4.6
+          : style === 'dragon_cyan' || style === 'ocean'
+            ? 3.4
+            : 2.5;
+
       this.group.add(mesh);
       this.burstParticles.push({
         mesh,
@@ -148,7 +161,7 @@ export class FormParticleSystem {
         maxLife: 1.0 + Math.random() * 0.75,
         orbitAngle: angle,
         orbitRadius: radius,
-        spiralSpeed: formId === 'tempest' || formId === 'siren' ? 4.8 : 2.6,
+        spiralSpeed,
       });
     }
   }

@@ -11,7 +11,17 @@ import {
   Volume2,
 } from 'lucide-react';
 import { audioEngine } from '../core/audioEngine';
-import { getVisibleFormOrder, SELENA_FORMS } from '../core/forms';
+import {
+  ALL_FORMS,
+  CHARACTERS,
+  CHARACTER_ORDER,
+  getCharacterOfForm,
+  getNextCharacterForm,
+  getNextClassForm,
+  getShiftScheduledForm,
+  getVisibleFormsForContext,
+  SELENA_FORMS,
+} from '../core/forms';
 import {
   OfficialVoiceLine,
   pickOfficialVoiceLine,
@@ -110,8 +120,9 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
   const overModelRef = useRef(false);
   const overUiRef = useRef(false);
 
-  const visibleForms = getVisibleFormOrder(settings.showHiddenForms);
-  const activeForm = SELENA_FORMS[settings.activeFormId];
+  const activeForm = ALL_FORMS[settings.activeFormId] ?? ALL_FORMS.pianissimo;
+  const activeChar = CHARACTERS[activeForm.characterId];
+  const contextForms = getVisibleFormsForContext(activeForm.id, settings.showHiddenForms);
 
   const syncElectronHitTest = useCallback(() => {
     if (!window.selenaAPI?.isElectron) return;
@@ -129,23 +140,28 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
     syncElectronHitTest();
   }, [syncElectronHitTest]);
 
-  const showBubble = useCallback((data: SpeechBubbleData | string, durationMs = 6200) => {
-    const next: SpeechBubbleData =
-      typeof data === 'string' ? { title: activeForm.vfxLabel, zh: data } : data;
-    setBubble(next);
-    if (bubbleTimerRef.current !== null) {
-      window.clearTimeout(bubbleTimerRef.current);
-    }
-    bubbleTimerRef.current = window.setTimeout(() => {
-      setBubble(null);
-      bubbleTimerRef.current = null;
-    }, durationMs);
-  }, [activeForm.vfxLabel]);
+  const showBubble = useCallback(
+    (data: SpeechBubbleData | string, durationMs = 6200) => {
+      const next: SpeechBubbleData =
+        typeof data === 'string' ? { title: activeForm.vfxLabel, zh: data } : data;
+      setBubble(next);
+      if (bubbleTimerRef.current !== null) {
+        window.clearTimeout(bubbleTimerRef.current);
+      }
+      bubbleTimerRef.current = window.setTimeout(() => {
+        setBubble(null);
+        bubbleTimerRef.current = null;
+      }, durationMs);
+    },
+    [activeForm.vfxLabel],
+  );
 
   const voicesRef = useRef(voices);
   voicesRef.current = voices;
   const activeFormIdRef = useRef(settings.activeFormId);
   activeFormIdRef.current = settings.activeFormId;
+  const showHiddenRef = useRef(settings.showHiddenForms);
+  showHiddenRef.current = settings.showHiddenForms;
 
   const speakOfficialLine = useCallback(
     (line: OfficialVoiceLine, event?: VoiceEventType, actionOverride?: ActionState) => {
@@ -238,7 +254,9 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
     void ctrl.setAvatar(settings.activeFormId, activeCoating, true);
 
     if (isFormSwitch) {
-      const eventKey = `switch_${settings.activeFormId}` as VoiceEventType;
+      const f = ALL_FORMS[settings.activeFormId] ?? ALL_FORMS.pianissimo;
+      const eventKey: VoiceEventType =
+        f.characterId === 'selena' ? (`switch_${f.id}` as VoiceEventType) : 'switch_form';
       const line = pickOfficialVoiceLine(settings.activeFormId, ['switchIn']);
       audioEngine.playOfficialLine({
         lineId: line.id,
@@ -252,6 +270,20 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
       onGainBond(3);
     }
   }, [settings.activeFormId, activeCoatingId, activeCoating, onGainBond, showBubble]);
+
+  // Optional scheduled companion shift (Morning Selena -> Afternoon Mélusine -> Evening/Night Draco)
+  useEffect(() => {
+    if (!settings.autoRotateShift) return;
+    const applyShift = () => {
+      const targetForm = getShiftScheduledForm(new Date().getHours());
+      if (getCharacterOfForm(targetForm) !== getCharacterOfForm(activeFormIdRef.current)) {
+        onSelectForm(targetForm);
+      }
+    };
+    applyShift();
+    const id = window.setInterval(applyShift, 5 * 60 * 1000);
+    return () => window.clearInterval(id);
+  }, [settings.autoRotateShift, onSelectForm]);
 
   // Sync performance tier, physics, scale, and audio/TTS config
   useEffect(() => {
@@ -320,6 +352,15 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
         setWheelOpen((o) => !o);
       } else if (ev.type === 'switch-form' && typeof ev.payload === 'string') {
         onSelectForm(ev.payload as FormId);
+      } else if (ev.type === 'next-character') {
+        onSelectForm(getNextCharacterForm(activeFormIdRef.current));
+      } else if (ev.type === 'next-class') {
+        const nextClassForm = getNextClassForm(activeFormIdRef.current);
+        if (nextClassForm) onSelectForm(nextClassForm);
+      } else if (ev.type === 'switch-context-slot' && typeof ev.payload === 'number') {
+        const slots = getVisibleFormsForContext(activeFormIdRef.current, showHiddenRef.current);
+        const target = slots[ev.payload];
+        if (target) onSelectForm(target);
       } else if (ev.type === 'stroll-direction') {
         const dir = (ev.payload as -1 | 0 | 1) ?? 0;
         controllerRef.current?.setWalkDirection(dir);
@@ -346,12 +387,14 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
         speakOfficialLine(line);
       } else if (ev.type === 'auto-imported-coating' && ev.payload && typeof ev.payload === 'object') {
         const coating = ev.payload as CoatingAsset;
-        const fName = SELENA_FORMS[coating.formId]?.shortName ?? coating.formId;
+        const f = SELENA_FORMS[coating.formId];
+        const fName = f?.shortName ?? coating.formId;
+        const titleWord = f ? CHARACTERS[f.characterId].masterTitle : '御主';
         controllerRef.current?.setAction('greet', 3600);
         showBubble(
           {
             title: `自动换装 · ${fName}`,
-            zh: `已自动捕获并换上新 3D 礼装「${coating.name}」——不需要手动解压或拖拽哦，指挥官。`,
+            zh: `已自动捕获并换上新 3D 礼装「${coating.name}」——不需要手动解压或拖拽哦，${titleWord}。`,
           },
           7200,
         );
@@ -361,7 +404,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
     });
   }, [onSelectForm, showBubble, speakOfficialLine]);
 
-  // Local keyboard shortcuts (Alt+1..4 for 4 primary forms; Alt+5 only when hidden forms revealed)
+  // Local keyboard shortcuts: Alt+Q (cycle character), Alt+Shift+C (switch class), Alt+1..4 (switch form/ascension)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -374,6 +417,13 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
       if (e.altKey && e.shiftKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
         setWheelOpen((o) => !o);
+      } else if (e.altKey && !e.shiftKey && e.key.toLowerCase() === 'q') {
+        e.preventDefault();
+        onSelectForm(getNextCharacterForm(activeFormIdRef.current));
+      } else if (e.altKey && e.shiftKey && e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        const nextClassForm = getNextClassForm(activeFormIdRef.current);
+        if (nextClassForm) onSelectForm(nextClassForm);
       } else if (e.altKey && e.shiftKey && e.key.toLowerCase() === 'w') {
         e.preventDefault();
         onUpdateSettings({
@@ -382,13 +432,13 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
       } else if (e.altKey && !e.shiftKey && ['1', '2', '3', '4', '5'].includes(e.key)) {
         e.preventDefault();
         const idx = Number(e.key) - 1;
-        const target = visibleForms[idx];
+        const target = contextForms[idx];
         if (target) onSelectForm(target);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onSelectForm, onUpdateSettings, settings.movementMode, visibleForms]);
+  }, [onSelectForm, onUpdateSettings, settings.movementMode, contextForms]);
 
   const openWardrobe = (initialTab: WardrobeTab = 'forms') => {
     if (window.selenaAPI?.isElectron) {
@@ -413,7 +463,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
           if (imported) {
             onAddCoating(imported);
             onSelectCoating(settings.activeFormId, imported.id);
-            showBubble({ title: '涂装更换', zh: `已换上新涂装「${imported.name}」，指挥觉得如何？` });
+            showBubble({ title: '涂装更换', zh: `已换上新涂装「${imported.name}」，${activeChar.masterTitle}觉得如何？` });
           }
           return;
         }
@@ -422,7 +472,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
       if (imported) {
         onAddCoating(imported);
         onSelectCoating(settings.activeFormId, imported.id);
-        showBubble({ title: '涂装更换', zh: `已换上新涂装「${imported.name}」，指挥觉得如何？` });
+        showBubble({ title: '涂装更换', zh: `已换上新涂装「${imported.name}」，${activeChar.masterTitle}觉得如何？` });
       }
     } catch (err) {
       showBubble(err instanceof Error ? err.message : '拖入的模型格式不受支持哦');
@@ -439,7 +489,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
       }
     } else {
       controllerRef.current?.setAction('perform', 4500);
-      showBubble({ title: '即兴演奏', zh: '当前为 2.5D 精绘立绘模式；导入官方 .pmx 后即可完整演绎 .vmd 3D 动作哦。' });
+      showBubble({ title: '即兴演绎', zh: '当前为 2.5D 精绘立绘模式；导入 .pmx 模型后即可完整演绎 .vmd 3D 动作哦。' });
     }
   };
 
@@ -472,22 +522,101 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
       {/* Web Preview Header Bar (hidden in transparent Electron pet window) */}
       {!isElectron && (
         <header className="fixed top-3 left-3 right-3 z-30 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-          <div className="opera-glass pointer-events-auto rounded-2xl px-3.5 py-2 flex items-center gap-3">
+          <div className="opera-glass pointer-events-auto rounded-2xl px-3 py-2 flex flex-wrap items-center gap-2.5 max-w-full">
             <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4" style={{ color: activeForm.theme.primary }} />
+              <Sparkles className="w-4 h-4 shrink-0" style={{ color: activeForm.theme.primary }} />
               <div>
                 <div className="font-serif text-xs font-semibold opera-glow-text leading-none">
-                  赛琳娜 · 回响（全形态桌宠预览舞台）
+                  星穹回响 v2.0 · 三角色全形态舞台
                 </div>
-                <div className="text-[10px] text-white/55 mt-0.5">
+                <div className="text-[10px] text-white/55 mt-0.5 truncate max-w-[220px]">
                   {modelStatus.label || `${activeForm.fullName} · ${activeForm.instrumentName}`}
                 </div>
               </div>
             </div>
+
             <span className="h-4 w-px bg-white/15 hidden sm:block" />
-            <div className="hidden md:flex items-center gap-1">
-              {visibleForms.map((fId) => {
-                const f = SELENA_FORMS[fId];
+
+            {/* Tier 1: Character Switcher Pills */}
+            <div className="flex items-center gap-1">
+              {CHARACTER_ORDER.map((cId) => {
+                const cDef = CHARACTERS[cId];
+                const active = cId === activeForm.characterId;
+                return (
+                  <button
+                    key={cId}
+                    type="button"
+                    onClick={() => onSelectForm(cDef.defaultFormId)}
+                    style={
+                      active
+                        ? {
+                            background: `${cDef.glowColor}44`,
+                            borderColor: cDef.accentColor,
+                            color: '#fff',
+                          }
+                        : undefined
+                    }
+                    className={`px-2 py-1 rounded-xl border text-[11px] flex items-center gap-1 transition ${
+                      active
+                        ? 'font-semibold shadow-sm'
+                        : 'border-white/10 text-white/65 hover:text-white hover:bg-white/5'
+                    }`}
+                  >
+                    <img
+                      src={`./sprites/thumb_${cDef.defaultFormId}.webp`}
+                      alt={cDef.shortName}
+                      className="w-4 h-4 rounded-full object-cover object-top"
+                      draggable={false}
+                    />
+                    <span>{cId === 'melusine' ? '妖兰' : cDef.shortName}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Tier 2: Class Switcher Pills when character has multiple classes */}
+            {activeChar.classes.length > 1 && (
+              <>
+                <span className="h-4 w-px bg-white/15 hidden lg:block" />
+                <div className="hidden md:flex items-center gap-1">
+                  {activeChar.classes.map((cls) => {
+                    const active = cls.id === activeForm.classId;
+                    return (
+                      <button
+                        key={cls.id}
+                        type="button"
+                        onClick={() => {
+                          if (cls.formIds[0]) onSelectForm(cls.formIds[0]);
+                        }}
+                        style={
+                          active
+                            ? {
+                                background: `${activeChar.glowColor}33`,
+                                borderColor: activeChar.accentColor,
+                                color: '#fff',
+                              }
+                            : undefined
+                        }
+                        className={`px-2 py-1 rounded-lg border text-[10px] font-medium transition ${
+                          active
+                            ? ''
+                            : 'border-white/10 text-white/60 hover:text-white hover:bg-white/5'
+                        }`}
+                      >
+                        {cls.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+
+            <span className="h-4 w-px bg-white/15 hidden xl:block" />
+
+            {/* Tier 3: Ascension / Form Pills for current Character + Class */}
+            <div className="hidden lg:flex items-center gap-1">
+              {contextForms.map((fId) => {
+                const f = ALL_FORMS[fId];
                 const active = fId === settings.activeFormId;
                 return (
                   <button
@@ -520,7 +649,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
             <button
               type="button"
               onClick={() => openWardrobe('voices')}
-              title="打开官方全语音图鉴（236+ 原版语音）"
+              title="打开官方全语音图鉴（667+ 原版中/日语音）"
               className="px-2.5 py-1 rounded-xl bg-white/5 hover:bg-white/15 text-white/85 flex items-center gap-1 transition"
             >
               <Volume2 className="w-3.5 h-3.5" />
@@ -533,7 +662,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
               className="px-2.5 py-1 rounded-xl bg-white/5 hover:bg-white/15 text-white/80 flex items-center gap-1 transition"
             >
               <Eye className="w-3.5 h-3.5" />
-              <span>{checkerBackdrop ? '歌剧舞台' : '透明网格'}</span>
+              <span>{checkerBackdrop ? '星穹舞台' : '透明网格'}</span>
             </button>
             <button
               type="button"
@@ -553,7 +682,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
       {/* Subtle Web Preview Taskbar Strip when Stroll Mode is enabled */}
       {!isElectron && settings.movementMode === 'stroll' && (
         <div className="fixed bottom-0 left-0 right-0 h-10 bg-black/50 border-t border-white/10 backdrop-blur-md z-10 flex items-center justify-center text-[11px] text-white/55 pointer-events-none">
-          Windows 任务栏巡游模拟区 · 赛琳娜正在沿桌面底部漫步
+          Windows 任务栏巡游模拟区 · {activeChar.shortName} 正在沿桌面底部漫步
         </div>
       )}
 
@@ -575,7 +704,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
           onClick={() => setBubble(null)}
           className="animate-bubble-in opera-glass pointer-events-auto cursor-pointer fixed left-1/2 z-30 max-w-[348px] px-3.5 py-2.5 rounded-2xl flex items-start gap-2.5"
           style={{
-            top: isElectron ? '14px' : '74px',
+            top: isElectron ? '14px' : '78px',
           }}
         >
           <div
@@ -583,7 +712,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
             style={{ borderColor: `${activeForm.theme.primary}aa` }}
           >
             <img
-              src={`./sprites/thumb_${settings.activeFormId}.png`}
+              src={`./sprites/thumb_${settings.activeFormId}.webp`}
               alt={activeForm.shortName}
               className="w-full h-full object-cover object-top"
               draggable={false}
@@ -779,15 +908,15 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
       {/* Web preview interaction hint */}
       {!isElectron && (
         <div className="fixed bottom-3 right-4 z-20 hidden lg:block text-[11px] text-white/45 pointer-events-none">
-          点击摸头/身体/乐器触发官方语音 · 双击呼出轮盘 · 滚轮缩放 · 拖入 .zip/.pmx/.vrm 即换装
+          点击摸头/身体/武器触发官方语音 · 双击呼出三层轮盘 · Alt+Q 切角色 · 拖入 .zip/.pmx/.vrm 即换装
         </div>
       )}
 
-      {/* Radial Form Switcher Wheel (4 visible primary forms by default; Siren hidden unless enabled) */}
+      {/* 3-Tier Radial Character / Class / Form Switcher Wheel */}
       <RadialWheel
         open={wheelOpen}
         activeFormId={settings.activeFormId}
-        visibleForms={visibleForms}
+        showHiddenForms={settings.showHiddenForms}
         onSelectForm={onSelectForm}
         onClose={() => setWheelOpen(false)}
         onOpenWardrobe={() => openWardrobe('forms')}

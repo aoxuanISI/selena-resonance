@@ -117,11 +117,11 @@ body,
 @keyframes wheelBloom {
   from {
     opacity: 0;
-    transform: translate(-50%, -50%) scale(0.76) rotate(-14deg);
+    transform: scale(0.78) rotate(-12deg);
   }
   to {
     opacity: 1;
-    transform: translate(-50%, -50%) scale(1) rotate(0deg);
+    transform: scale(1) rotate(0deg);
   }
 }
 

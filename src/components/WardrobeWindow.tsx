@@ -23,10 +23,14 @@ import {
 } from 'lucide-react';
 import { audioEngine } from '../core/audioEngine';
 import {
+  ALL_FORMS,
   APLAYBOX_OFFICIAL_PROFILE,
+  CHARACTERS,
+  CHARACTER_ORDER,
+  FGO_MMD_COMMUNITY_GUIDE,
+  getCharacterOfForm,
   HIDDEN_FORM_IDS,
   POETIC_LETTERS,
-  PRIMARY_FORM_ORDER,
   SELENA_FORMS,
 } from '../core/forms';
 import {
@@ -46,6 +50,7 @@ import {
   ActionState,
   AppSettings,
   BondState,
+  CharacterId,
   CoatingAsset,
   FormId,
   PerformanceTier,
@@ -120,12 +125,15 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
   onClose,
 }) => {
   const [tab, setTab] = useState<WardrobeTab>(initialTab);
-  const [selectedFormId, setSelectedFormId] = useState<FormId>(
+  const initialSelectedForm: FormId =
     HIDDEN_FORM_IDS.includes(settings.activeFormId) && !settings.showHiddenForms
-      ? 'pianissimo'
-      : settings.activeFormId,
+      ? CHARACTERS[getCharacterOfForm(settings.activeFormId)].defaultFormId
+      : settings.activeFormId;
+  const [selectedFormId, setSelectedFormId] = useState<FormId>(initialSelectedForm);
+  const [selectedCharacterId, setSelectedCharacterId] = useState<CharacterId>(
+    getCharacterOfForm(initialSelectedForm),
   );
-  // Hidden Siren drawer stays collapsed by default unless Siren is currently active
+  // Hidden story boss drawer (Siren / Queen Draco) stays collapsed by default unless one is currently active
   const [hiddenDrawerOpen, setHiddenDrawerOpen] = useState<boolean>(
     HIDDEN_FORM_IDS.includes(settings.activeFormId),
   );
@@ -134,10 +142,15 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
   const [importBusy, setImportBusy] = useState(false);
   const [importFeedback, setImportFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [selectedLetterId, setSelectedLetterId] = useState<string>(POETIC_LETTERS[0].id);
+  const [letterCharFilter, setLetterCharFilter] = useState<CharacterId | 'all'>('all');
 
   // Official Voice Archive state
-  const [voiceFormId, setVoiceFormId] = useState<FormId>(
-    HIDDEN_FORM_IDS.includes(settings.activeFormId) ? 'pianissimo' : settings.activeFormId,
+  const initialVoiceForm: FormId = HIDDEN_FORM_IDS.includes(settings.activeFormId)
+    ? CHARACTERS[getCharacterOfForm(settings.activeFormId)].defaultFormId
+    : settings.activeFormId;
+  const [voiceFormId, setVoiceFormId] = useState<FormId>(initialVoiceForm);
+  const [voiceCharacterId, setVoiceCharacterId] = useState<CharacterId>(
+    getCharacterOfForm(initialVoiceForm),
   );
   const [voiceCategory, setVoiceCategory] = useState<OfficialVoiceCategory | 'all'>('all');
   const [voiceQuery, setVoiceQuery] = useState('');
@@ -150,13 +163,28 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
   const voiceBatchInputRef = useRef<HTMLInputElement>(null);
   const pendingVoiceLineRef = useRef<{ lineId: string; formId: FormId } | null>(null);
 
-  const form = SELENA_FORMS[selectedFormId];
-  const activeTheme = SELENA_FORMS[settings.activeFormId].theme;
+  const form = ALL_FORMS[selectedFormId] ?? ALL_FORMS.pianissimo;
+  const selectedChar = CHARACTERS[selectedCharacterId];
+  const activeTheme = (ALL_FORMS[settings.activeFormId] ?? ALL_FORMS.pianissimo).theme;
 
   const formCoatings = useMemo(
     () => coatings.filter((c) => c.formId === selectedFormId),
     [coatings, selectedFormId],
   );
+
+  const totalOfficialLines = useMemo(
+    () => Object.values(OFFICIAL_VOICE_LINES).reduce((acc, list) => acc + list.length, 0),
+    [],
+  );
+
+  const voiceCharForms = useMemo(() => {
+    const cDef = CHARACTERS[voiceCharacterId];
+    const base = cDef.classes.flatMap((c) => c.formIds);
+    if ((settings.showHiddenForms || hiddenDrawerOpen) && cDef.hiddenFormIds.length > 0) {
+      return [...base, ...cDef.hiddenFormIds];
+    }
+    return base;
+  }, [voiceCharacterId, settings.showHiddenForms, hiddenDrawerOpen]);
 
   const voiceFormLines = useMemo(() => OFFICIAL_VOICE_LINES[voiceFormId] ?? [], [voiceFormId]);
   const voiceBoundMap = useMemo(() => {
@@ -186,6 +214,14 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
     [voiceFormLines, voiceBoundMap],
   );
 
+  const filteredLetters = useMemo(
+    () =>
+      letterCharFilter === 'all'
+        ? POETIC_LETTERS
+        : POETIC_LETTERS.filter((l) => l.characterId === letterCharFilter),
+    [letterCharFilter],
+  );
+
   const openExternal = (url: string) => {
     if (window.selenaAPI?.isElectron) {
       window.selenaAPI.openExternalUrl(url);
@@ -197,9 +233,10 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
   const handleToggleHiddenForms = (show: boolean) => {
     const patch: Partial<AppSettings> = { showHiddenForms: show };
     if (!show && HIDDEN_FORM_IDS.includes(settings.activeFormId)) {
-      patch.activeFormId = 'pianissimo';
-      setSelectedFormId('pianissimo');
-      if (HIDDEN_FORM_IDS.includes(voiceFormId)) setVoiceFormId('pianissimo');
+      const fallback = CHARACTERS[getCharacterOfForm(settings.activeFormId)].defaultFormId;
+      patch.activeFormId = fallback;
+      setSelectedFormId(fallback);
+      if (HIDDEN_FORM_IDS.includes(voiceFormId)) setVoiceFormId(fallback);
     }
     onUpdateSettings(patch);
   };
@@ -356,22 +393,23 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
   const bondLevel = Math.floor(bond.resonance / 40) + 1;
   const bondProgress = ((bond.resonance % 40) / 40) * 100;
   const selectedLetter = POETIC_LETTERS.find((l) => l.id === selectedLetterId) ?? POETIC_LETTERS[0];
-  const isLetterUnlocked = bond.unlockedLetterIds.includes(selectedLetter.id) || bond.resonance >= selectedLetter.unlockBond;
+  const isLetterUnlocked =
+    bond.unlockedLetterIds.includes(selectedLetter.id) || bond.resonance >= selectedLetter.unlockBond;
 
   const navItems: Array<{ id: WardrobeTab; label: string; icon: React.ReactNode }> = [
-    { id: 'forms', label: '形态与涂装', icon: <Layers className="w-4 h-4" /> },
+    { id: 'forms', label: '角色与形态', icon: <Layers className="w-4 h-4" /> },
     { id: 'voices', label: '官方语音图鉴', icon: <Volume2 className="w-4 h-4" /> },
     { id: 'motions', label: '动作与 VMD', icon: <Film className="w-4 h-4" /> },
-    { id: 'letters', label: '诗笺羁绊', icon: <BookOpen className="w-4 h-4" /> },
+    { id: 'letters', label: '羁绊与典藏', icon: <BookOpen className="w-4 h-4" /> },
     { id: 'settings', label: '桌面与性能', icon: <Settings className="w-4 h-4" /> },
   ];
 
   const shellClass = standalone
     ? 'w-full h-full flex flex-col bg-[#090b16] text-slate-100'
-    : 'opera-glass pointer-events-auto w-[min(940px,95vw)] h-[min(660px,90vh)] rounded-3xl flex flex-col overflow-hidden text-slate-100';
+    : 'opera-glass pointer-events-auto w-[min(960px,95vw)] h-[min(680px,91vh)] rounded-3xl flex flex-col overflow-hidden text-slate-100';
 
   const renderFormCard = (fId: FormId) => {
-    const f = SELENA_FORMS[fId];
+    const f = ALL_FORMS[fId];
     const isCurrentDesktop = settings.activeFormId === fId;
     const isSelected = selectedFormId === fId;
     const count = coatings.filter((c) => c.formId === fId).length;
@@ -383,6 +421,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
         type="button"
         onClick={() => {
           setSelectedFormId(fId);
+          setSelectedCharacterId(f.characterId);
           onSelectForm(fId);
         }}
         style={{
@@ -398,7 +437,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
           style={{ borderColor: `${f.theme.primary}88` }}
         >
           <img
-            src={`./sprites/thumb_${fId}.png`}
+            src={`./sprites/thumb_${fId}.webp`}
             alt={f.fullName}
             className="w-full h-full object-cover object-top"
             draggable={false}
@@ -407,7 +446,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
         <div className="flex-1 min-w-0">
           <div className="flex items-center justify-between gap-1">
             <span className="font-serif font-semibold text-sm text-white truncate">
-              {f.fullName}
+              {f.shortName} · {f.ascensionLabel}
             </span>
             {isCurrentDesktop && (
               <span
@@ -452,10 +491,10 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
             </div>
             <div>
               <h1 className="font-serif text-base font-semibold tracking-wide opera-glow-text">
-                赛琳娜 · 形态涂装馆
+                星穹回响 v2.0 · 形态涂装馆
               </h1>
               <p className="text-[11px] text-white/60">
-                Selena: Resonance Studio · 全形态立绘/3D涂装、官方 236+ 语音图鉴与诗笺收藏
+                赛琳娜 · 妖精骑士兰斯洛特 · 德拉科 — 17 套立绘/3D涂装、{totalOfficialLines} 条中/日官方语音与羁绊典藏
               </p>
             </div>
           </div>
@@ -510,53 +549,111 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5">
-          {/* TAB 1: FORMS & COATINGS */}
+          {/* TAB 1: CHARACTERS, FORMS & COATINGS */}
           {tab === 'forms' && (
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 h-full">
-              {/* Left rail: 4 primary forms + collapsed Hidden Siren Accordion */}
-              <div className="md:col-span-4 space-y-2">
-                <div className="text-[11px] uppercase tracking-widest text-white/45 px-1 mb-1">
-                  常驻形态（点击切换预览）
-                </div>
-                {PRIMARY_FORM_ORDER.map((fId) => renderFormCard(fId))}
+            <div className="space-y-4">
+              {/* Character Selector Ribbon */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {CHARACTER_ORDER.map((cId) => {
+                  const cDef = CHARACTERS[cId];
+                  const active = selectedCharacterId === cId;
+                  const primaryCount = cDef.classes.reduce((sum, c) => sum + c.formIds.length, 0);
+                  return (
+                    <button
+                      key={cId}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCharacterId(cId);
+                        if (getCharacterOfForm(selectedFormId) !== cId) {
+                          setSelectedFormId(cDef.defaultFormId);
+                          onSelectForm(cDef.defaultFormId);
+                        }
+                      }}
+                      style={
+                        active
+                          ? {
+                              borderColor: cDef.accentColor,
+                              background: `linear-gradient(135deg, ${cDef.glowColor}33, rgba(16,18,32,0.88))`,
+                            }
+                          : undefined
+                      }
+                      className="p-2.5 rounded-2xl border border-white/10 bg-white/[0.03] hover:border-white/25 transition flex items-center gap-2.5 text-left"
+                    >
+                      <img
+                        src={`./sprites/thumb_${cDef.defaultFormId}.webp`}
+                        alt={cDef.name}
+                        className="w-10 h-10 rounded-full object-cover object-top border shrink-0 bg-black/40"
+                        style={{ borderColor: `${cDef.accentColor}99` }}
+                        draggable={false}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="font-serif text-xs font-semibold text-white truncate">
+                          {cDef.name}
+                        </div>
+                        <div className="text-[10px] text-white/55 truncate mt-0.5">
+                          {cDef.sourceGame} · {primaryCount} 形态
+                          {cDef.hiddenFormIds.length > 0 ? ' + 隐藏' : ''}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
 
-                {/* Collapsible / Hidden Siren Section (Collapsed by default!) */}
-                <div className="pt-2 mt-2 border-t border-white/10">
-                  <button
-                    type="button"
-                    onClick={() => setHiddenDrawerOpen((o) => !o)}
-                    className="w-full px-2.5 py-2 rounded-xl bg-white/[0.025] hover:bg-white/[0.06] border border-white/10 flex items-center justify-between text-xs text-white/65 hover:text-white/90 transition"
-                  >
-                    <span className="flex items-center gap-1.5">
-                      {hiddenDrawerOpen ? (
-                        <ChevronDown className="w-3.5 h-3.5" />
-                      ) : (
-                        <ChevronRight className="w-3.5 h-3.5" />
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+                {/* Left rail: Active Character's Classes + Folded Story Boss Drawer */}
+                <div className="md:col-span-4 space-y-3">
+                  {selectedChar.classes.map((cls) => (
+                    <div key={cls.id} className="space-y-1.5">
+                      <div className="flex items-center justify-between px-1">
+                        <span className="text-[11px] font-semibold tracking-wider text-white/75">
+                          {cls.label}
+                        </span>
+                        <span className="text-[10px] text-white/40 truncate ml-2">{cls.subtitle}</span>
+                      </div>
+                      {cls.formIds.map((fId) => renderFormCard(fId))}
+                    </div>
+                  ))}
+
+                  {/* Collapsible / Hidden Story Boss Section (Selena -> Siren; Draco -> Queen Draco) */}
+                  {selectedChar.hiddenFormIds.length > 0 && (
+                    <div className="pt-2 mt-2 border-t border-white/10">
+                      <button
+                        type="button"
+                        onClick={() => setHiddenDrawerOpen((o) => !o)}
+                        className="w-full px-2.5 py-2 rounded-xl bg-white/[0.025] hover:bg-white/[0.06] border border-white/10 flex items-center justify-between text-xs text-white/65 hover:text-white/90 transition"
+                      >
+                        <span className="flex items-center gap-1.5">
+                          {hiddenDrawerOpen ? (
+                            <ChevronDown className="w-3.5 h-3.5" />
+                          ) : (
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          )}
+                          <EyeOff className="w-3.5 h-3.5 text-rose-400/75" />
+                          <span>剧情隐藏形态（已折叠）</span>
+                        </span>
+                        <span className="text-[10px] font-mono text-white/40">
+                          {settings.showHiddenForms ? '已公开' : '仅此处可见'}
+                        </span>
+                      </button>
+
+                      {hiddenDrawerOpen && (
+                        <div className="mt-2 space-y-2 pl-1">
+                          {selectedChar.hiddenFormIds.map((fId) => renderFormCard(fId))}
+                          <label className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-black/25 border border-white/10 text-[11px] text-white/70 cursor-pointer">
+                            <span>在轮盘与快捷键中展示隐藏 Boss</span>
+                            <input
+                              type="checkbox"
+                              checked={settings.showHiddenForms}
+                              onChange={(e) => handleToggleHiddenForms(e.target.checked)}
+                              className="accent-rose-400"
+                            />
+                          </label>
+                        </div>
                       )}
-                      <EyeOff className="w-3.5 h-3.5 text-rose-400/75" />
-                      <span>剧情隐藏形态（已折叠）</span>
-                    </span>
-                    <span className="text-[10px] font-mono text-white/40">
-                      {settings.showHiddenForms ? '已公开' : '仅此处可见'}
-                    </span>
-                  </button>
-
-                  {hiddenDrawerOpen && (
-                    <div className="mt-2 space-y-2 pl-1">
-                      {HIDDEN_FORM_IDS.map((fId) => renderFormCard(fId))}
-                      <label className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-black/25 border border-white/10 text-[11px] text-white/70 cursor-pointer">
-                        <span>在环形轮盘与顶栏展示塞壬</span>
-                        <input
-                          type="checkbox"
-                          checked={settings.showHiddenForms}
-                          onChange={(e) => handleToggleHiddenForms(e.target.checked)}
-                          className="accent-rose-400"
-                        />
-                      </label>
                     </div>
                   )}
                 </div>
-              </div>
 
               {/* Right detail: coating manager + official Aplaybox guide */}
               <div className="md:col-span-8 space-y-4">
@@ -572,7 +669,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                     style={{ borderColor: `${form.theme.primary}66` }}
                   >
                     <img
-                      src={`./sprites/${selectedFormId}.png`}
+                      src={`./sprites/${selectedFormId}.webp`}
                       alt={form.fullName}
                       className="w-full h-full object-contain"
                       draggable={false}
@@ -592,6 +689,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                         <button
                           type="button"
                           onClick={() => {
+                            setVoiceCharacterId(form.characterId);
                             setVoiceFormId(selectedFormId);
                             setTab('voices');
                           }}
@@ -628,8 +726,8 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                     </span>
                   </div>
                   <p className="text-[11px] text-white/70 leading-relaxed">
-                    无需下载任何模型包即可直接使用当前全部形态。若后续从模之屋下载了官方赛琳娜 3D 模型，
-                    <strong className="text-white/90">无需解压、无需拖拽</strong>——桌宠会自动监听系统「下载」文件夹并识别形态自动换上。
+                    {form.aplayboxHint}{' '}
+                    <strong className="text-white/90">无需解压、无需拖拽</strong>——桌宠会自动监听系统「下载」文件夹并识别赛琳娜 / 梅柳齐娜 / 德拉科模型包自动换上。
                   </p>
                   <div className="flex flex-wrap items-center gap-2 pt-0.5">
                     {window.selenaAPI?.isElectron && (
@@ -651,7 +749,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                             } else {
                               setImportFeedback({
                                 kind: 'ok',
-                                text: `已扫描下载目录（${res.scannedFiles} 个文件），暂未发现新的赛琳娜模型包`,
+                                text: `已扫描下载目录（${res.scannedFiles} 个文件），暂未发现新的角色 3D 模型包`,
                               });
                             }
                           } catch (err) {
@@ -674,11 +772,17 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                     )}
                     <button
                       type="button"
-                      onClick={() => openExternal(APLAYBOX_OFFICIAL_PROFILE)}
+                      onClick={() =>
+                        openExternal(
+                          form.characterId === 'selena' ? APLAYBOX_OFFICIAL_PROFILE : FGO_MMD_COMMUNITY_GUIDE,
+                        )
+                      }
                       className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs text-white flex items-center gap-1.5 transition"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
-                      <span>战双官方模之屋主页</span>
+                      <span>
+                        {form.characterId === 'selena' ? '战双官方模之屋主页' : '模之屋 FGO 3D 模型检索'}
+                      </span>
                     </button>
                     {form.aplayboxFeaturedUrl && (
                       <button
@@ -712,7 +816,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                       </span>
                     </div>
                     <span className="text-[10px] font-mono text-white/50">
-                      支持 .zip(模之屋) / .pmx / .vrm / .glb / .png
+                      支持 .zip(模之屋) / .pmx / .vrm / .glb / .png / .webp
                     </span>
                   </div>
 
@@ -721,7 +825,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                       type="text"
                       value={customCoatingName}
                       onChange={(e) => setCustomCoatingName(e.target.value)}
-                      placeholder="可选：涂装自定义名称（如 汐光曳影 / 落华鸢歌）"
+                      placeholder="可选：涂装自定义名称（如 汐光曳影 / 赤热偏位 / 天动说）"
                       className="flex-1 px-3 py-1.5 rounded-xl bg-black/40 border border-white/15 text-xs text-white placeholder:text-white/35 focus:outline-none focus:border-white/40"
                     />
                     <button
@@ -769,7 +873,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {(() => {
-                      const active = settings.activeCoatingByForm[selectedFormId] === 'builtin';
+                      const active = (settings.activeCoatingByForm[selectedFormId] ?? 'builtin') === 'builtin';
                       return (
                         <button
                           type="button"
@@ -787,7 +891,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                           <div>
                             <div className="text-xs font-medium text-white">内置 2D 精绘立绘（2.5D 微动效）</div>
                             <div className="text-[10px] text-white/50 mt-0.5">
-                              呼吸 / 发丝飘动 / 视差 · 拖入 3D 包自动切真 3D
+                              呼吸 / 眨眼 / 摸头表情差分 · 拖入 3D 包自动切真 3D
                             </div>
                           </div>
                           {active && <Check className="w-4 h-4 shrink-0" style={{ color: form.theme.primary }} />}
@@ -837,55 +941,96 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                   </div>
                 </div>
               </div>
+              </div>
             </div>
           )}
 
-          {/* TAB 2: OFFICIAL VOICE ARCHIVE (236+ OFFICIAL LINES) */}
+          {/* TAB 2: OFFICIAL VOICE ARCHIVE (667+ OFFICIAL CN+JP LINES) */}
           {tab === 'voices' && (
             <div className="space-y-4">
-              {/* Top Form Tabs + VA Credits */}
+              {/* Row 1: Character Selector + VA Credits */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {[...PRIMARY_FORM_ORDER, ...(settings.showHiddenForms || hiddenDrawerOpen ? HIDDEN_FORM_IDS : [])].map(
-                    (fId) => {
-                      const f = SELENA_FORMS[fId];
-                      const active = voiceFormId === fId;
-                      const totalLines = OFFICIAL_VOICE_LINES[fId]?.length ?? 0;
-                      return (
-                        <button
-                          key={fId}
-                          type="button"
-                          onClick={() => {
-                            setVoiceFormId(fId);
-                            setVoiceCategory('all');
-                          }}
-                          style={
-                            active
-                              ? { borderColor: f.theme.primary, background: `${f.theme.glow}35`, color: '#fff' }
-                              : undefined
-                          }
-                          className={`px-3 py-1.5 rounded-xl border text-xs flex items-center gap-1.5 transition ${
-                            active
-                              ? 'font-semibold'
-                              : 'border-white/10 bg-white/[0.03] text-white/70 hover:text-white'
-                          }`}
-                        >
-                          <img
-                            src={`./sprites/thumb_${fId}.png`}
-                            alt={f.shortName}
-                            className="w-4 h-4 rounded-full object-cover object-top"
-                          />
-                          <span>{f.shortName}</span>
-                          <span className="text-[10px] font-mono opacity-65">({totalLines})</span>
-                        </button>
-                      );
-                    },
-                  )}
+                  {CHARACTER_ORDER.map((cId) => {
+                    const cDef = CHARACTERS[cId];
+                    const active = voiceCharacterId === cId;
+                    return (
+                      <button
+                        key={cId}
+                        type="button"
+                        onClick={() => {
+                          setVoiceCharacterId(cId);
+                          setVoiceFormId(cDef.defaultFormId);
+                          setVoiceCategory('all');
+                        }}
+                        style={
+                          active
+                            ? {
+                                borderColor: cDef.accentColor,
+                                background: `${cDef.glowColor}38`,
+                                color: '#fff',
+                              }
+                            : undefined
+                        }
+                        className={`px-3 py-1.5 rounded-xl border text-xs flex items-center gap-1.5 transition ${
+                          active
+                            ? 'font-semibold'
+                            : 'border-white/10 bg-white/[0.03] text-white/70 hover:text-white'
+                        }`}
+                      >
+                        <img
+                          src={`./sprites/thumb_${cDef.defaultFormId}.webp`}
+                          alt={cDef.shortName}
+                          className="w-4 h-4 rounded-full object-cover object-top"
+                          draggable={false}
+                        />
+                        <span>{cDef.name}</span>
+                      </button>
+                    );
+                  })}
                 </div>
 
-                <div className="text-[11px] text-white/60">
+                <div className="text-[11px] text-white/65">
                   CV：{OFFICIAL_VA_INFO[voiceFormId].zh}（中）/ {OFFICIAL_VA_INFO[voiceFormId].jp}（日）
                 </div>
+              </div>
+
+              {/* Row 2: Active Character's Form Pills */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {voiceCharForms.map((fId) => {
+                  const f = ALL_FORMS[fId];
+                  const active = voiceFormId === fId;
+                  const totalLines = OFFICIAL_VOICE_LINES[fId]?.length ?? 0;
+                  return (
+                    <button
+                      key={fId}
+                      type="button"
+                      onClick={() => {
+                        setVoiceFormId(fId);
+                        setVoiceCategory('all');
+                      }}
+                      style={
+                        active
+                          ? { borderColor: f.theme.primary, background: `${f.theme.glow}35`, color: '#fff' }
+                          : undefined
+                      }
+                      className={`px-2.5 py-1 rounded-xl border text-xs flex items-center gap-1.5 transition ${
+                        active
+                          ? 'font-semibold'
+                          : 'border-white/10 bg-white/[0.03] text-white/70 hover:text-white'
+                      }`}
+                    >
+                      <img
+                        src={`./sprites/thumb_${fId}.webp`}
+                        alt={f.shortName}
+                        className="w-4 h-4 rounded-full object-cover object-top"
+                        draggable={false}
+                      />
+                      <span>{f.shortName}</span>
+                      <span className="text-[10px] font-mono opacity-65">({totalLines})</span>
+                    </button>
+                  );
+                })}
               </div>
 
               {/* Audio & Batch Official Voice Pack Controls */}
@@ -963,8 +1108,14 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                     <span className="font-mono text-emerald-300">
                       {boundCountForVoiceForm}/{voiceFormLines.length}
                     </span>
-                    （支持中文台词名 / 英文 Cue ID / 序号自动批量匹配；本机战双客户端可运行{' '}
-                    <span className="font-mono text-sky-200">tools\一键提取战双赛琳娜语音.bat</span> 只读提取）
+                    {voiceCharacterId === 'selena' ? (
+                      <>
+                        （支持中文台词名 / 英文 Cue ID 自动批量匹配；本机战双客户端可运行{' '}
+                        <span className="font-mono text-sky-200">tools\一键提取战双赛琳娜语音.bat</span> 只读提取）
+                      </>
+                    ) : (
+                      <>（支持按中文台词名如「召唤 / 宝具 / 羁绊 Lv.5 / 对话」或编号 SV312/SV390/SV377 自动匹配）</>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -1276,8 +1427,43 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                   </div>
                 </div>
 
-                <div className="space-y-1.5">
-                  {POETIC_LETTERS.map((letter) => {
+                {/* Keepsake Character Filter */}
+                <div className="flex flex-wrap items-center gap-1">
+                  {(
+                    [
+                      { id: 'all', label: `全部 (${POETIC_LETTERS.length})` },
+                      { id: 'selena', label: '赛琳娜诗笺' },
+                      { id: 'melusine', label: '妖精骑士誓约' },
+                      { id: 'draco', label: '黄金剧场诏书' },
+                    ] as Array<{ id: CharacterId | 'all'; label: string }>
+                  ).map((item) => {
+                    const active = letterCharFilter === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setLetterCharFilter(item.id);
+                          const firstMatch =
+                            item.id === 'all'
+                              ? POETIC_LETTERS[0]
+                              : POETIC_LETTERS.find((l) => l.characterId === item.id);
+                          if (firstMatch) setSelectedLetterId(firstMatch.id);
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] transition ${
+                          active
+                            ? 'bg-white/20 text-white font-medium'
+                            : 'bg-white/[0.03] text-white/60 hover:text-white hover:bg-white/10'
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="space-y-1.5 max-h-[260px] overflow-y-auto pr-1">
+                  {filteredLetters.map((letter) => {
                     const unlocked =
                       bond.unlockedLetterIds.includes(letter.id) || bond.resonance >= letter.unlockBond;
                     const lForm = SELENA_FORMS[letter.formId];
@@ -1357,9 +1543,9 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                       <Lock className="w-8 h-8 mx-auto text-white/35" />
                       <div className="font-serif text-base text-white/80">{selectedLetter.title}</div>
                       <p className="text-xs text-white/55 max-w-xs mx-auto leading-relaxed">
-                        多与赛琳娜摸头互动、切换形态或完成乐章番茄钟，当共鸣度达到{' '}
+                        多与赛琳娜、梅柳齐娜、德拉科摸头互动、切换形态或完成乐章番茄钟，当共鸣度达到{' '}
                         <span className="font-mono text-white">{selectedLetter.unlockBond}</span>{' '}
-                        时即可拆封这封诗笺（当前 {bond.resonance}）。
+                        时即可拆封这份珍藏书信（当前 {bond.resonance}）。
                       </p>
                     </div>
                   )}
@@ -1405,12 +1591,21 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="p-4 rounded-2xl border border-white/10 bg-white/[0.03] space-y-3">
                   <label className="flex items-center justify-between text-xs text-white cursor-pointer">
-                    <span>在轮盘与快捷切换中显示隐藏形态（塞壬）</span>
+                    <span>在轮盘与快捷切换中显示隐藏形态（塞壬 / Queen Draco）</span>
                     <input
                       type="checkbox"
                       checked={settings.showHiddenForms}
                       onChange={(e) => handleToggleHiddenForms(e.target.checked)}
                       className="accent-rose-400"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-xs text-white cursor-pointer">
+                    <span>定时轮值陪伴（早·赛琳娜 / 午·妖兰 / 晚·德拉科）</span>
+                    <input
+                      type="checkbox"
+                      checked={settings.autoRotateShift}
+                      onChange={(e) => onUpdateSettings({ autoRotateShift: e.target.checked })}
+                      className="accent-amber-400"
                     />
                   </label>
                   <label className="flex items-center justify-between text-xs text-white cursor-pointer">
@@ -1441,7 +1636,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                     />
                   </label>
                   <label className="flex items-center justify-between text-xs text-white cursor-pointer">
-                    <span>开机自动启动桌面赛琳娜</span>
+                    <span>开机自动启动桌面伴侣</span>
                     <input
                       type="checkbox"
                       checked={settings.launchOnStartup}
@@ -1496,12 +1691,14 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                 <div className="text-xs font-semibold text-white mb-2.5">Windows 全局快捷键一览</div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                   {[
-                    ['Alt + Shift + S', '唤出 / 关闭 环形形态切换轮盘'],
-                    ['Alt + 1 ~ 4', '一键直切 岚音 / 幻奏 / 希声 / 歌剧时期'],
+                    ['Alt + Q', '循环切换角色（赛琳娜 → 妖兰 → 德拉科）'],
+                    ['Alt + Shift + C', '切换当前角色职阶（Lancer↔Ruler / Beast↔AE）'],
+                    ['Alt + 1 ~ 4', '直切当前角色与职阶的各再临 / 形态'],
+                    ['Alt + Shift + S', '唤出 / 关闭 三层环形切换轮盘'],
                     ['Alt + Shift + W', '切换 桌面驻留 / 任务栏巡游模式'],
                     ['Alt + Shift + H', '老板键：一键隐身 / 重新唤醒'],
                     ['左键拖拽 / 滚轮', '拖动桌宠位置 / 缩放角色体型'],
-                    ['右键拖拽 / 双击', '旋转视角 / 打开形态轮盘'],
+                    ['右键拖拽 / 双击', '旋转视角 / 打开三层形态轮盘'],
                   ].map(([k, desc]) => (
                     <div key={k} className="flex items-center justify-between p-2 rounded-xl bg-black/25">
                       <span className="font-mono text-[11px]" style={{ color: activeTheme.accent }}>

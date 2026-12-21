@@ -1,4 +1,28 @@
-export type FormId = 'tempest' | 'capriccio' | 'pianissimo' | 'opera' | 'siren';
+export type CharacterId = 'selena' | 'melusine' | 'draco';
+
+export type ClassSeriesId = 'pgr_frame' | 'lancer' | 'ruler' | 'beast' | 'alterego';
+
+export type FormId =
+  // 赛琳娜 · 战双帕弥什
+  | 'tempest'
+  | 'capriccio'
+  | 'pianissimo'
+  | 'opera'
+  | 'siren'
+  // 妖精骑士兰斯洛特 / 梅柳齐娜 · FGO
+  | 'melusine_lancer_1'
+  | 'melusine_lancer_2'
+  | 'melusine_lancer_3'
+  | 'melusine_lancer_red'
+  | 'melusine_ruler_1'
+  | 'melusine_ruler_2'
+  | 'melusine_ruler_3'
+  // 所多玛之兽／德拉科 · FGO
+  | 'draco_beast_1'
+  | 'draco_beast_2'
+  | 'draco_beast_3'
+  | 'draco_alterego'
+  | 'draco_queen';
 
 export type ModelFormat = 'sprite2d' | 'procedural' | 'pmx' | 'vrm' | 'glb';
 
@@ -19,6 +43,7 @@ export type ActionState =
 export type HitZone = 'head' | 'body' | 'instrument';
 
 export type VoiceEventType =
+  | 'switch_form'
   | 'switch_tempest'
   | 'switch_capriccio'
   | 'switch_pianissimo'
@@ -29,6 +54,15 @@ export type VoiceEventType =
   | 'touch_instrument'
   | 'pomodoro_done'
   | 'reminder';
+
+export type ParticleStyle =
+  | 'musical'
+  | 'petals'
+  | 'dragon_cyan'
+  | 'dragon_crimson'
+  | 'ocean'
+  | 'beast_ember'
+  | 'crimson_wave';
 
 export interface FormTheme {
   primary: string;
@@ -71,8 +105,37 @@ export interface FormDialogueSet {
   waterReminder: string;
 }
 
+export interface ClassGroupDefinition {
+  id: ClassSeriesId;
+  label: string;
+  subtitle: string;
+  formIds: FormId[];
+}
+
+export interface CharacterDefinition {
+  id: CharacterId;
+  name: string;
+  shortName: string;
+  englishName: string;
+  sourceGame: string;
+  masterTitle: string;
+  keepsakeSectionTitle: string;
+  defaultFormId: FormId;
+  accentColor: string;
+  glowColor: string;
+  classes: ClassGroupDefinition[];
+  hiddenFormIds: FormId[];
+}
+
 export interface FormDefinition {
   id: FormId;
+  characterId: CharacterId;
+  classId: ClassSeriesId;
+  classLabel: string;
+  ascensionLabel: string;
+  hidden?: boolean;
+  particleStyle: ParticleStyle;
+  emoteGlyph: string;
   shortName: string;
   fullName: string;
   englishName: string;
@@ -130,6 +193,7 @@ export interface VoiceAsset {
 
 export interface PoeticLetter {
   id: string;
+  characterId: CharacterId;
   formId: FormId;
   title: string;
   subtitle: string;
@@ -140,11 +204,13 @@ export interface PoeticLetter {
 
 export interface AppSettings {
   activeFormId: FormId;
-  activeCoatingByForm: Record<FormId, string>;
-  /** Whether to show hidden/story boss form (Siren) in wheel, top bar, and shortcuts */
+  activeCoatingByForm: Partial<Record<FormId, string>>;
+  /** Whether to show hidden/story boss forms (Siren / Queen Draco) in wheel, top bar, and shortcuts */
   showHiddenForms: boolean;
-  /** Automatically watch Windows/OS Downloads folder for newly downloaded Selena model packs */
+  /** Automatically watch Windows/OS Downloads folder for newly downloaded model packs */
   autoWatchDownloads: boolean;
+  /** Optional scheduled companion shift (Morning Selena, Afternoon Melusine, Evening/Night Draco) */
+  autoRotateShift: boolean;
   performanceTier: PerformanceTier;
   physicsEnabled: boolean;
   movementMode: MovementMode;

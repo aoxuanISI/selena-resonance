@@ -1,3 +1,4 @@
+import { FGO_VOICE_BANKS, RawFgoVoiceEntry } from './fgoOfficialVoices';
 import { FormId } from './types';
 
 export type OfficialVoiceCategory =
@@ -19,6 +20,7 @@ export type OfficialVoiceTrigger =
   | 'rest'
   | 'idle'
   | 'return'
+  | 'combat'
   | 'system';
 
 export interface OfficialVoiceLine {
@@ -33,12 +35,12 @@ export interface OfficialVoiceLine {
 }
 
 export const VOICE_CATEGORY_LABELS: Record<OfficialVoiceCategory, string> = {
-  entry: '入场与连线',
+  entry: '入场与召唤',
   greeting: '日常问候',
   affection: '好感羁绊',
-  interact: '触摸与摇晃',
+  interact: '触摸与互动',
   companion: '陪伴与休息',
-  combat: '演奏与战斗',
+  combat: '演奏 / 宝具战斗',
   system: '养成与完成',
 };
 
@@ -48,7 +50,28 @@ export const OFFICIAL_VA_INFO: Record<FormId, { zh: string; jp: string; en: stri
   pianissimo: { zh: '柳知萧', jp: '佐藤聪美', en: 'Judy Lee', source: '库街区官方资料站 · 82条完整原版语音' },
   opera: { zh: '柳知萧（人设）', jp: '佐藤聪美（人设）', en: 'Judy Lee', source: '剧情经典台词精选（支持导入自定义音频）' },
   siren: { zh: '柳知萧（剧情）', jp: '佐藤聪美（剧情）', en: 'Judy Lee', source: '隐藏剧情形态代表语录（支持导入自定义音频）' },
+  melusine_lancer_1: { zh: '官方日配', jp: '高野麻里佳', en: 'Marika Kouno', source: 'FGO Mooncell · Lancer 一二破官方中日语音' },
+  melusine_lancer_2: { zh: '官方日配', jp: '高野麻里佳', en: 'Marika Kouno', source: 'FGO Mooncell · Lancer 一二破官方中日语音' },
+  melusine_lancer_3: { zh: '官方日配', jp: '高野麻里佳', en: 'Marika Kouno', source: 'FGO Mooncell · 阿尔比恩三破官方中日语音' },
+  melusine_lancer_red: { zh: '官方日配', jp: '高野麻里佳', en: 'Marika Kouno', source: 'FGO Mooncell · 阿尔比恩/赤热偏位官方语音' },
+  melusine_ruler_1: { zh: '官方日配', jp: '高野麻里佳', en: 'Marika Kouno', source: 'FGO Mooncell · Ruler 泳装一二破官方语音' },
+  melusine_ruler_2: { zh: '官方日配', jp: '高野麻里佳', en: 'Marika Kouno', source: 'FGO Mooncell · Ruler 泳装一二破官方语音' },
+  melusine_ruler_3: { zh: '官方日配', jp: '高野麻里佳', en: 'Marika Kouno', source: 'FGO Mooncell · 翁蒂娜三破官方中日语音' },
+  draco_beast_1: { zh: '官方日配', jp: '丹下樱', en: 'Sakura Tange', source: 'FGO Mooncell · Beast 幼体一二破官方语音' },
+  draco_beast_2: { zh: '官方日配', jp: '丹下樱', en: 'Sakura Tange', source: 'FGO Mooncell · Beast 幼体一二破官方语音' },
+  draco_beast_3: { zh: '官方日配', jp: '丹下樱', en: 'Sakura Tange', source: 'FGO Mooncell · 天动说三破成女官方语音' },
+  draco_alterego: { zh: '官方日配', jp: '丹下樱', en: 'Sakura Tange', source: 'FGO Arcade / Mooncell · Alter Ego 语音' },
+  draco_queen: { zh: '官方日配', jp: '丹下樱', en: 'Sakura Tange', source: 'FGO Mooncell · 隐藏兽王形态官方语音' },
 };
+
+function bindFgoBank(formId: FormId, bankKey: keyof typeof FGO_VOICE_BANKS): OfficialVoiceLine[] {
+  const entries: RawFgoVoiceEntry[] = FGO_VOICE_BANKS[bankKey] ?? [];
+  return entries.map((e) => ({
+    ...e,
+    id: `${formId}-${e.id}`,
+    formId,
+  }));
+}
 
 export const OFFICIAL_VOICE_LINES: Record<FormId, OfficialVoiceLine[]> = {
   "tempest": [
@@ -2376,7 +2399,19 @@ export const OFFICIAL_VOICE_LINES: Record<FormId, OfficialVoiceLine[]> = {
       "trigger": "rest",
       "zh": "时间之潮退去了。停下来喘口气吧，不要把自己逼进失控的疲惫里。"
     }
-  ]
+  ],
+  melusine_lancer_1: bindFgoBank('melusine_lancer_1', 'melusine_lancer_12'),
+  melusine_lancer_2: bindFgoBank('melusine_lancer_2', 'melusine_lancer_12'),
+  melusine_lancer_3: bindFgoBank('melusine_lancer_3', 'melusine_lancer_3'),
+  melusine_lancer_red: bindFgoBank('melusine_lancer_red', 'melusine_lancer_3'),
+  melusine_ruler_1: bindFgoBank('melusine_ruler_1', 'melusine_ruler_12'),
+  melusine_ruler_2: bindFgoBank('melusine_ruler_2', 'melusine_ruler_12'),
+  melusine_ruler_3: bindFgoBank('melusine_ruler_3', 'melusine_ruler_3'),
+  draco_beast_1: bindFgoBank('draco_beast_1', 'draco_12'),
+  draco_beast_2: bindFgoBank('draco_beast_2', 'draco_12'),
+  draco_beast_3: bindFgoBank('draco_beast_3', 'draco_3'),
+  draco_alterego: bindFgoBank('draco_alterego', 'draco_12'),
+  draco_queen: bindFgoBank('draco_queen', 'draco_3'),
 };
 
 export function getOfficialLinesByTrigger(formId: FormId, triggers: OfficialVoiceTrigger[]): OfficialVoiceLine[] {
@@ -2394,8 +2429,11 @@ export function pickOfficialVoiceLine(formId: FormId, triggers: OfficialVoiceTri
 export function matchFileToOfficialLine(formId: FormId, filename: string): OfficialVoiceLine | null {
   const stem = filename.replace(/\.[^.]+$/, '');
   const clean = stem
-    .replace(/^(赛琳娜|賽琳娜|selena|sailinna|岚音|tempest|幻奏|capriccio|希声|pianissimo|歌剧|opera|塞壬|siren)[\s_·\-]*/i, '')
-    .replace(/^(cv|vo|voice|c|jp|cn|zh|en|中配?|日配?|粤配?|英配?)[\s_·\-]*/i, '')
+    .replace(
+      /^(?:(赛琳娜|賽琳娜|selena|sailinna|岚音|tempest|幻奏|capriccio|希声|pianissimo|歌剧|opera|塞壬|siren|泳装|泳裝|水着|夏日|梅柳齐娜|梅柳齊娜|妖兰|妖蘭|妖精骑士兰斯洛特|melusine|mélusine|翁蒂娜|undine|阿尔比恩|albion|赤热偏位|德拉科|所多玛之兽|draco|天动说|街机|lancer|ruler|beast|alterego|ae|sv312|sv390|sv377|一破|二破|三破)[\s_·\-]*)+/i,
+      '',
+    )
+    .replace(/^(cv|vo|voice|c|jp|cn|zh|en|0|1|2|11|中配?|日配?|粤配?|英配?)[\s_·\-]+/i, '')
     .replace(/[\s_\-]+/g, '')
     .toLowerCase();
 
@@ -2408,13 +2446,15 @@ export function matchFileToOfficialLine(formId: FormId, filename: string): Offic
     if (clean === t) return line;
   }
 
-  // 2. Bilingual / internal game cue alias match (e.g. greeting_01, affection3, ult, login, battle_start)
+  // 2. Bilingual / internal game cue alias match (PGR & FGO cues)
   const lowerStem = stem.toLowerCase();
   const trailingNumMatch = lowerStem.match(/(\d{1,2})\s*$/);
   const trailingNum = trailingNumMatch ? String(Number(trailingNumMatch[1])) : '';
 
   const cueAliasRules: Array<{ pattern: RegExp; zhPrefix: string }> = [
-    { pattern: /(obtain|join|recruit|acquire|gacha)/, zhPrefix: '构造体加入' },
+    { pattern: /(summon|gacha|召唤)/, zhPrefix: '召唤' },
+    { pattern: /(obtain|join|recruit|acquire)/, zhPrefix: '构造体加入' },
+    { pattern: /(ascension|limitbreak|灵基再临)/, zhPrefix: '灵基再临' },
     { pattern: /(levelup|lvlup|upgrade|exp)/, zhPrefix: '升级' },
     { pattern: /(evolve|promote|rankup|ascend)/, zhPrefix: '进化' },
     { pattern: /(skillup|skill_up|skillupgrade)/, zhPrefix: '技能升级' },
@@ -2423,15 +2463,17 @@ export function matchFileToOfficialLine(formId: FormId, filename: string): Offic
     { pattern: /(leader|captain)/, zhPrefix: '设为队长' },
     { pattern: /(login|welcome|title)/, zhPrefix: '登录' },
     { pattern: /(greet|greeting|daily|morning|hello)/, zhPrefix: '日常问候' },
-    { pattern: /(trust|bond|affection|favor|intimacy)/, zhPrefix: '信赖提升' },
+    { pattern: /(myroom|dialogue|talk)/, zhPrefix: '对话' },
+    { pattern: /(bond|trust|affection|favor|intimacy|羁绊|牵绊)/, zhPrefix: formId.startsWith('melusine') || formId.startsWith('draco') ? '牵绊' : '信赖提升' },
     { pattern: /(idle|afk|wait|inactive)/, zhPrefix: '长时间未操作' },
     { pattern: /(shake|rapid|dizzy)/, zhPrefix: '快速摇动' },
     { pattern: /(pat|head|touch|tap|interact|poke)/, zhPrefix: '互动' },
     { pattern: /(gift|present)/, zhPrefix: '赠礼' },
-    { pattern: /(birthday|bday)/, zhPrefix: '生日' },
-    { pattern: /(battle_?start|deploy|sortie|fight_?start)/, zhPrefix: '战斗开始' },
+    { pattern: /(birthday|bday|生日)/, zhPrefix: '生日' },
+    { pattern: /(battle_?start|deploy|sortie|fight_?start)/, zhPrefix: formId.startsWith('melusine') || formId.startsWith('draco') ? '开始' : '战斗开始' },
     { pattern: /\bqte\b/, zhPrefix: 'QTE' },
     { pattern: /(switch|swap|entry|enter)/, zhPrefix: '登场' },
+    { pattern: /(np|noble|phantasm|宝具)/, zhPrefix: '宝具' },
     { pattern: /(ult|ultimate|signature|core|burst)/, zhPrefix: '必杀' },
     { pattern: /(hurt|hit|damage|injured)/, zhPrefix: '受击' },
     { pattern: /(danger|low_?hp|critical)/, zhPrefix: '濒危' },

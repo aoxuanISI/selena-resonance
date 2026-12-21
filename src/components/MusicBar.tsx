@@ -163,7 +163,7 @@ export const MusicBar: React.FC<MusicBarProps> = ({
         <button
           type="button"
           onClick={toggleSynthDemo}
-          title="内置赛琳娜专属即兴旋律（无需音频即可体验 3D 律动）"
+          title="内置角色专属即兴旋律（无需音频即可体验 3D 律动）"
           className={`px-2.5 py-1.5 rounded-xl border text-[11px] flex items-center gap-1 transition ${
             isDemo
               ? 'border-white/50 bg-white/20 text-white'

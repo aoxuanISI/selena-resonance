@@ -21,8 +21,8 @@ export interface AssetManifest {
 }
 
 /**
- * Classifies a downloaded model file/archive by filename into the matching Selena form.
- * Returns null if the filename does not appear to be a self-contained Selena model package
+ * Classifies a downloaded model file/archive by filename into the matching Selena / Melusine / Draco form.
+ * Returns null if the filename does not appear to be a self-contained 3D model package
  * (only .zip / .vrm / .glb are auto-captured so personal files in Downloads are never touched).
  */
 export function detectSelenaFormFromFilename(fileName: string, fallbackForm: FormId = 'pianissimo'): FormId | null {
@@ -32,6 +32,38 @@ export function detectSelenaFormFromFilename(fileName: string, fallbackForm: For
   // Only auto-watch self-contained packages/single-file 3D models
   if (!/\.(zip|vrm|glb)$/i.test(lower)) return null;
 
+  // 1. Fairy Knight Lancelot / Mélusine (FGO)
+  const isMelusine =
+    /梅柳齐娜|梅柳齊娜|妖兰|妖蘭|妖精骑士|妖精騎士|melusine|mélusine|メリュジーヌ|fairy[\s_-]*knight[\s_-]*lancelot/.test(
+      lower,
+    );
+  if (isMelusine) {
+    const isRuler = /泳装|泳裝|ruler|水着|翁蒂娜|undine|summer|夏日/.test(lower);
+    if (isRuler) {
+      if (/翁蒂娜|undine|三破|3破|asc[\s_-]*3|stage[\s_-]*3/.test(lower)) return 'melusine_ruler_3';
+      if (/水妖精|二破|2破|asc[\s_-]*2|stage[\s_-]*2/.test(lower)) return 'melusine_ruler_2';
+      return 'melusine_ruler_1';
+    }
+    if (/赤热|赤熱|red[\s_-]*shift|redshift|灵衣|靈衣/.test(lower)) return 'melusine_lancer_red';
+    if (/阿尔比恩|阿爾比恩|albion|三破|3破|asc[\s_-]*3|stage[\s_-]*3/.test(lower)) return 'melusine_lancer_3';
+    if (/轻甲|輕甲|一破|1破|asc[\s_-]*1|stage[\s_-]*1/.test(lower)) return 'melusine_lancer_1';
+    return 'melusine_lancer_2';
+  }
+
+  // 2. Sodom's Beast / Draco (FGO)
+  const isDraco = /德拉科|所多玛|所多瑪|draco|sodom|ドラコー/.test(lower);
+  if (isDraco) {
+    if (/queen|女皇|兽化|獸化|堕天|墮天|boss/.test(lower)) return 'draco_queen';
+    if (/alter[\s_-]*ego|alterego|arcade|街机|街機|\bae\b/.test(lower)) return 'draco_alterego';
+    if (/天动说|天動説|成女|成长|成長|adult|geocentric|三破|3破|asc[\s_-]*3|stage[\s_-]*3/.test(lower)) {
+      return 'draco_beast_3';
+    }
+    if (/兽甲|獸甲|二破|2破|asc[\s_-]*2|stage[\s_-]*2/.test(lower)) return 'draco_beast_2';
+    if (/幼体|幼體|一破|1破|asc[\s_-]*1|stage[\s_-]*1/.test(lower)) return 'draco_beast_1';
+    return 'draco_beast_3';
+  }
+
+  // 3. Selena (Punishing: Gray Raven)
   const isTempest = /岚音|tempest|宁芙|nymph|暴风|咏叹/.test(lower);
   const isCapriccio = /幻奏|capriccio|落华|晴喻|鸢歌|随想/.test(lower);
   const isPianissimo = /希声|pianissimo|汐光|曳影|缘纺|祈糸/.test(lower);

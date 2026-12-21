@@ -57,7 +57,7 @@ jobs:
             gh release upload $tag $files --clobber
           } else {
             gh release create $tag $files `
-              --title "赛琳娜 · 回响 $tag (Windows x64)" `
-              --notes "Windows 绿色便携版（Portable.exe，双击直接运行）与标准安装版（Setup.exe，含桌面快捷方式与开机自启支持）。首次运行未签名自编译应用时，如遇 Windows SmartScreen 提示请点「更多信息 → 仍要运行」。" `
+              --title "星穹回响 $tag · 赛琳娜 / 妖兰 / 德拉科 (Windows x64)" `
+              --notes "星穹回响 $tag Windows x64 完整版：收录赛琳娜（战双帕弥什）、妖精骑士兰斯洛特／梅柳齐娜（FGO Lancer & Ruler 泳装）、所多玛之兽／德拉科（FGO Beast VI/S & Alter Ego）共 3 位角色 17 套形态（含 2 套默认折叠剧情 Boss）与 667+ 条中/日官方语音图鉴。提供绿色便携版（Portable.exe，双击直接运行）与标准安装版（Setup.exe）。首次运行未签名自编译应用时，如遇 Windows SmartScreen 提示请点「更多信息 → 仍要运行」。" `
               --latest
           }

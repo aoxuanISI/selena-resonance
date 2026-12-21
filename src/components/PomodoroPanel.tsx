@@ -150,7 +150,7 @@ export const PomodoroPanel: React.FC<PomodoroPanelProps> = ({
 
         <div className="flex-1 space-y-1.5">
           <div className="text-[11px] text-white/70">
-            {running ? '赛琳娜正陪你静心演奏此乐章…' : '选择专注时长，开启专属陪伴'}
+            {running ? `${form.shortName} 正陪你静心推进此乐章…` : '选择专注时长，开启专属陪伴'}
           </div>
           <div className="flex items-center gap-1">
             {[15, 25, 45].map((m) => (

@@ -26,6 +26,8 @@ export interface SpriteSelenaRig {
   basePositions: Float32Array;
   aspect: number;
   baseHeight: number;
+  baseYOffset: number;
+  isFloating: boolean;
   hasHappyExpression: boolean;
   faceAnchor: { u: number; v: number; cheekSpan: number } | null;
   blushOpacity: number;
@@ -35,10 +37,36 @@ export interface SpriteSelenaRig {
   dispose: () => void;
 }
 
-/** Forms that bundle a pixel-aligned happy eyes-closed blushing expression sprite (<formId>_happy.png) */
-const FORMS_WITH_HAPPY_SPRITE = new Set<FormId>(['tempest', 'capriccio', 'pianissimo', 'opera']);
+/** Forms that bundle a pixel-aligned happy/blushing expression sprite (<formId>_happy.webp) */
+const FORMS_WITH_HAPPY_SPRITE = new Set<FormId>([
+  'tempest',
+  'capriccio',
+  'pianissimo',
+  'opera',
+  'melusine_ruler_1',
+  'melusine_ruler_2',
+  'melusine_ruler_3',
+  'draco_beast_1',
+  'draco_beast_2',
+  'draco_beast_3',
+  'draco_alterego',
+]);
 
-/** Exact face UV centers & eye bands measured from each built-in Selena illustration (v=1 top, v=0 feet) */
+/** Half-body FGO CharaFigure standing sprites (feathered bottom, lifted slightly to stay centered in stage) */
+const HALF_BODY_FORMS = new Set<FormId>([
+  'melusine_ruler_1',
+  'melusine_ruler_2',
+  'melusine_ruler_3',
+  'draco_beast_1',
+  'draco_beast_2',
+  'draco_beast_3',
+  'draco_alterego',
+  'draco_queen',
+]);
+
+const FLOATING_FORMS = new Set<FormId>(['siren', 'draco_queen']);
+
+/** Exact face UV centers & eye bands measured from each built-in WebP illustration (v=1 top, v=0 bottom) */
 const FORM_FACE_ANCHORS: Record<
   FormId,
   { u: number; v: number; cheekSpan: number; eyeMinV: number; eyeMaxV: number } | null
@@ -48,6 +76,18 @@ const FORM_FACE_ANCHORS: Record<
   pianissimo: { u: 0.635, v: 0.865, cheekSpan: 0.044, eyeMinV: 0.862, eyeMaxV: 0.916 },
   opera: { u: 0.568, v: 0.856, cheekSpan: 0.044, eyeMinV: 0.858, eyeMaxV: 0.912 },
   siren: null,
+  melusine_lancer_1: { u: 0.537, v: 0.889, cheekSpan: 0.044, eyeMinV: 0.874, eyeMaxV: 0.934 },
+  melusine_lancer_2: { u: 0.550, v: 0.876, cheekSpan: 0.044, eyeMinV: 0.861, eyeMaxV: 0.921 },
+  melusine_lancer_3: { u: 0.516, v: 0.656, cheekSpan: 0.036, eyeMinV: 0.641, eyeMaxV: 0.701 },
+  melusine_lancer_red: { u: 0.517, v: 0.657, cheekSpan: 0.036, eyeMinV: 0.642, eyeMaxV: 0.702 },
+  melusine_ruler_1: { u: 0.483, v: 0.788, cheekSpan: 0.055, eyeMinV: 0.740, eyeMaxV: 0.899 },
+  melusine_ruler_2: { u: 0.434, v: 0.684, cheekSpan: 0.055, eyeMinV: 0.641, eyeMaxV: 0.783 },
+  melusine_ruler_3: { u: 0.512, v: 0.632, cheekSpan: 0.055, eyeMinV: 0.592, eyeMaxV: 0.725 },
+  draco_beast_1: { u: 0.647, v: 0.817, cheekSpan: 0.055, eyeMinV: 0.772, eyeMaxV: 0.921 },
+  draco_beast_2: { u: 0.646, v: 0.729, cheekSpan: 0.055, eyeMinV: 0.689, eyeMaxV: 0.823 },
+  draco_beast_3: { u: 0.583, v: 0.645, cheekSpan: 0.055, eyeMinV: 0.605, eyeMaxV: 0.738 },
+  draco_alterego: { u: 0.669, v: 0.808, cheekSpan: 0.055, eyeMinV: 0.765, eyeMaxV: 0.909 },
+  draco_queen: null,
 };
 
 function loadImageElement(url: string): Promise<HTMLImageElement> {
@@ -128,12 +168,12 @@ function extractAlphaGrid(img: HTMLImageElement): { data: Uint8ClampedArray; wid
 
 export async function createSpriteSelena(formId: FormId, customImageUrl?: string): Promise<SpriteSelenaRig> {
   const form = SELENA_FORMS[formId];
-  const spriteUrl = customImageUrl || `./sprites/${formId}.png`;
+  const spriteUrl = customImageUrl || `./sprites/${formId}.webp`;
   const shouldLoadHappy = !customImageUrl && FORMS_WITH_HAPPY_SPRITE.has(formId);
 
   const [img, happyImg] = await Promise.all([
     loadImageElement(spriteUrl),
-    shouldLoadHappy ? loadImageElement(`./sprites/${formId}_happy.png`).catch(() => null) : Promise.resolve(null),
+    shouldLoadHappy ? loadImageElement(`./sprites/${formId}_happy.webp`).catch(() => null) : Promise.resolve(null),
   ]);
 
   const texture = makeSpriteTexture(img);
@@ -143,12 +183,23 @@ export async function createSpriteSelena(formId: FormId, customImageUrl?: string
   const alphaGrid = extractAlphaGrid(img);
 
   const aspect = (img.naturalWidth || img.width) / Math.max(1, img.naturalHeight || img.height);
-  const baseHeight = 1.98;
+  const isHalfBody = !customImageUrl && HALF_BODY_FORMS.has(formId);
+  const isFloating = !customImageUrl && FLOATING_FORMS.has(formId);
+
+  // Clamp wide winged/half-body sprites so wings/swords never clip outside the 420x540 camera frustum (max visible width ~1.83)
+  const maxPlaneWidth = isHalfBody ? 1.72 : 1.76;
+  const maxPlaneHeight = isHalfBody ? 1.76 : 1.98;
+  const baseHeight = Math.min(maxPlaneHeight, maxPlaneWidth / Math.max(0.35, aspect));
   const planeWidth = baseHeight * aspect;
+  const baseYOffset = isHalfBody
+    ? 0.14 + Math.max(0, 1.88 - baseHeight) * 0.34
+    : isFloating
+      ? 0.08
+      : 0.015;
 
   // Subdivided 16x28 plane enables Live2D-style breathing, head tracking, & breeze wave deformation
   const geometry = new THREE.PlaneGeometry(planeWidth, baseHeight, 16, 28);
-  // Shift pivot to feet (y = 0)
+  // Shift pivot to bottom edge (y = 0)
   geometry.translate(0, baseHeight * 0.5, 0);
   const basePositions = new Float32Array((geometry.attributes.position as THREE.BufferAttribute).array);
 
@@ -251,20 +302,23 @@ export async function createSpriteSelena(formId: FormId, customImageUrl?: string
       });
       const cheek = new THREE.Sprite(mat);
       cheek.position.set(fx + side * span * 0.55, fy, 0.055);
-      cheek.scale.set(0.068, 0.042, 1);
+      cheek.scale.set(Math.max(0.052, span * 0.82), Math.max(0.034, span * 0.5), 1);
       cheek.renderOrder = 3;
       blushGroup.add(cheek);
     }
   }
 
-  // Floating musical notes & rose-gold hearts around head/shoulders during patting & performances
+  // Floating character-specific glyphs & rose-gold hearts around head/shoulders during patting & performances
   const emoteGroup = new THREE.Group();
   const emotes: EmoteParticle[] = [];
   const headX = faceAnchor ? (faceAnchor.u - 0.5) * planeWidth : 0;
-  const headY = faceAnchor ? faceAnchor.v * baseHeight + 0.16 : baseHeight * 0.9;
+  const headY = faceAnchor ? faceAnchor.v * baseHeight + 0.14 : baseHeight * 0.86;
 
-  const noteTex1 = createGlyphTexture('♪', form.theme.accent, form.theme.primary);
-  const noteTex2 = createGlyphTexture('♫', '#f8fafc', form.theme.primary);
+  const primaryGlyph = form.emoteGlyph || '♪';
+  const secondaryGlyph =
+    form.characterId === 'selena' ? '♫' : form.characterId === 'melusine' ? '✧' : '✿';
+  const noteTex1 = createGlyphTexture(primaryGlyph, form.theme.accent, form.theme.primary);
+  const noteTex2 = createGlyphTexture(secondaryGlyph, '#f8fafc', form.theme.primary);
   const heartTex = createGlyphTexture('♡', '#fda4af', '#fb7185');
   disposableTextures.push(noteTex1, noteTex2, heartTex);
 
@@ -308,11 +362,12 @@ export async function createSpriteSelena(formId: FormId, customImageUrl?: string
   }
 
   const standeeGroup = new THREE.Group();
+  standeeGroup.position.y = baseYOffset;
   standeeGroup.add(auraMesh, frontMesh, blushGroup, emoteGroup);
 
-  // Elegant glowing 3D stage ring beneath Selena's feet
+  // Elegant glowing 3D stage ring beneath the character
   const stageRingGroup = new THREE.Group();
-  stageRingGroup.position.set(0, 0.02, 0);
+  stageRingGroup.position.set(0, isHalfBody ? Math.max(0.06, baseYOffset - 0.04) : 0.02, 0);
 
   const outerRing = new THREE.Mesh(
     new THREE.RingGeometry(0.46, 0.5, 48),
@@ -354,13 +409,24 @@ export async function createSpriteSelena(formId: FormId, customImageUrl?: string
   };
 
   const classifyUVHitZone = (u: number, v: number): HitZone => {
-    // v=1 is top of image, v=0 is bottom (feet)
-    if (v >= 0.74) return 'head';
+    // Use measured faceAnchor so winged/horned forms (head at v ~ 0.63..0.68) register head pats accurately
+    if (faceAnchor) {
+      const dx = (u - faceAnchor.u) * Math.min(1.35, aspect);
+      const dy = v - faceAnchor.v;
+      if (Math.hypot(dx, dy) < 0.165) return 'head';
+      if (faceAnchor.v > 0.78 && v >= 0.75) return 'head';
+    } else if (v >= 0.68) {
+      return 'head';
+    }
+
+    // Instrument / weapon / wing zones per form
     if (formId === 'pianissimo' && u < 0.38) return 'instrument';
     if (formId === 'tempest' && (u < 0.3 || u > 0.72)) return 'instrument';
     if (formId === 'capriccio' && u > 0.48 && v > 0.46 && v < 0.8) return 'instrument';
     if (formId === 'opera' && u > 0.56 && v > 0.52 && v < 0.78) return 'instrument';
     if (formId === 'siren' && u > 0.68) return 'instrument';
+    if (form.characterId === 'melusine' && (u < 0.32 || u > 0.7)) return 'instrument';
+    if (form.characterId === 'draco' && (u < 0.36 || u > 0.78)) return 'instrument';
     return 'body';
   };
 
@@ -400,6 +466,8 @@ export async function createSpriteSelena(formId: FormId, customImageUrl?: string
     basePositions,
     aspect,
     baseHeight,
+    baseYOffset,
+    isFloating,
     hasHappyExpression,
     faceAnchor,
     blushOpacity: 0,
@@ -410,10 +478,10 @@ export async function createSpriteSelena(formId: FormId, customImageUrl?: string
   };
 }
 
-/** Smooth Live2D-inspired 2.5D breathing, head tracking, hair/dress breeze wave, cheek blush, and musical emotes */
+/** Smooth Live2D-inspired 2.5D breathing, head tracking, hair/dress breeze wave, cheek blush, and emotes */
 export function updateSpriteSelena(
   rig: SpriteSelenaRig,
-  formId: FormId,
+  _formId: FormId,
   action: ActionState,
   elapsed: number,
   musicEnergy: number,
@@ -435,18 +503,21 @@ export function updateSpriteSelena(
   const headShiftY = THREE.MathUtils.clamp(lookTarget.y * 0.012, -0.015, 0.015);
   const patNod = action === 'pat' ? Math.sin(elapsed * 8.5) * 0.012 : 0;
 
+  // Adapt head/chest vertical bands to each sprite's actual face height (winged/horned forms sit around v ~ 0.63..0.72)
+  const headStartNy = rig.faceAnchor ? Math.max(0.48, rig.faceAnchor.v - 0.1) : 0.76;
+  const chestCenterNy = rig.faceAnchor ? Math.max(0.32, rig.faceAnchor.v - 0.18) : 0.68;
+
   // Subtle Live2D vertex breathing + head follow + dress/hair harmonic sway
   for (let i = 0; i < arr.length; i += 3) {
     const bx = base[i];
     const by = base[i + 1];
-    const ny = by / h; // 0 at feet, 1 at top of head
+    const ny = by / h; // 0 at bottom, 1 at top
 
-    // Chest breathing lift concentrated around upper torso/head (ny 0.45..1.0)
-    const torsoWeight = Math.max(0, Math.min(1, (ny - 0.35) / 0.45));
-    const headWeight = Math.max(0, Math.min(1, (ny - 0.76) / 0.16));
-    const chestExpand = Math.exp(-Math.pow((ny - 0.68) / 0.16, 2)) * breath * 0.0085;
+    const torsoWeight = Math.max(0, Math.min(1, (ny - 0.25) / 0.45));
+    const headWeight = Math.max(0, Math.min(1, (ny - headStartNy) / 0.16));
+    const chestExpand = Math.exp(-Math.pow((ny - chestCenterNy) / 0.16, 2)) * breath * 0.0085;
 
-    // Gentle side wind sway on hair/skirt (stronger away from center line and at lower/mid skirt)
+    // Gentle side wind sway on hair/skirt/wings
     const edgeFactor = Math.min(1, Math.abs(bx) / 0.38);
     const wave =
       Math.sin(elapsed * breezeSpeed - ny * 4.4 + bx * 2.6) *
@@ -454,7 +525,7 @@ export function updateSpriteSelena(
       (0.35 + edgeFactor * 0.85) *
       Math.sin(ny * Math.PI);
 
-    // Subtle 2.5D forward curvature on chest/skirt so parallax tilt catches depth
+    // Subtle 2.5D forward curvature so parallax tilt catches depth
     const zCurve = Math.sin(ny * Math.PI) * 0.028 + wave * 0.5;
 
     arr[i] = bx * (1 + chestExpand) + wave + headWeight * headShiftX;
@@ -463,7 +534,7 @@ export function updateSpriteSelena(
   }
   posAttr.needsUpdate = true;
 
-  // Real expression crossfade (idle <-> pixel-aligned eyes-closed smiling happy sprite)
+  // Real expression crossfade (idle <-> pixel-aligned smiling/blushing sprite)
   const targetHappy = rig.hasHappyExpression
     ? action === 'pat'
       ? 1.0
@@ -477,7 +548,7 @@ export function updateSpriteSelena(
     : 0;
   rig.happyMix = THREE.MathUtils.lerp(rig.happyMix, targetHappy, 0.16);
 
-  // Natural periodic eye blink every ~4.4s (160ms smooth blink on upper eye band only)
+  // Natural periodic eye blink every ~4.4s (160ms smooth blink on eye band only)
   const blinkCycle = elapsed % 4.4;
   const blinkRaw =
     rig.hasHappyExpression && blinkCycle > 4.22 ? Math.sin(((blinkCycle - 4.22) / 0.18) * Math.PI) : 0;
@@ -488,9 +559,9 @@ export function updateSpriteSelena(
     action === 'perform' ? 0.9 : Math.min(1, musicEnergy * 1.6);
   rig.frontMaterial.uniforms.uTime.value = elapsed;
 
-  // Keep supplementary blush halo anchored with head micro-motion (subtle when happy sprite already renders blush)
+  // Keep supplementary blush halo anchored with head micro-motion
   rig.blushGroup.position.set(headShiftX, breath * 0.014 + headShiftY + patNod, 0);
-  const blushCap = rig.hasHappyExpression ? 0.28 : 0.9;
+  const blushCap = rig.hasHappyExpression ? 0.28 : 0.88;
   const targetBlush = action === 'pat' ? blushCap : action === 'greet' ? blushCap * 0.5 : 0;
   rig.blushOpacity = THREE.MathUtils.lerp(rig.blushOpacity, targetBlush, 0.12);
   for (const child of rig.blushGroup.children) {
@@ -499,7 +570,7 @@ export function updateSpriteSelena(
     }
   }
 
-  // Animate floating hearts (pat/greet) & musical notes (perform/music/greet)
+  // Animate floating hearts (pat/greet) & character glyphs (perform/music/pat)
   const heartActive = action === 'pat' ? 1 : action === 'greet' ? 0.55 : 0;
   const noteActive =
     action === 'perform' ? 1 : musicEnergy > 0.06 ? Math.min(1, 0.45 + musicEnergy * 1.4) : action === 'pat' ? 0.5 : 0;
@@ -522,7 +593,7 @@ export function updateSpriteSelena(
   const targetTiltY = THREE.MathUtils.clamp(lookTarget.x * 0.22, -0.26, 0.26);
   const targetTiltX = THREE.MathUtils.clamp(-lookTarget.y * 0.1, -0.14, 0.14);
 
-  let targetPosY = formId === 'siren' ? 0.08 + Math.sin(elapsed * 1.9) * 0.03 : 0.015;
+  let targetPosY = rig.baseYOffset + (rig.isFloating ? Math.sin(elapsed * 1.9) * 0.03 : 0);
   let targetRotZ = Math.sin(elapsed * 1.1) * 0.012;
   let targetScaleX = walkFacing === -1 ? -1 : 1;
   let targetScaleY = 1;

@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import { DEFAULT_BOND, DEFAULT_SETTINGS, POETIC_LETTERS } from './forms';
+import { ALL_FORMS, DEFAULT_BOND, DEFAULT_SETTINGS, POETIC_LETTERS } from './forms';
 import {
   AppSettings,
   BondState,
@@ -22,43 +22,52 @@ export interface LoadedAppState {
   voices: VoiceAsset[];
 }
 
+function mergeSettings(raw: Partial<AppSettings> | null | undefined): AppSettings {
+  const merged: AppSettings = {
+    ...DEFAULT_SETTINGS,
+    ...(raw ?? {}),
+    activeCoatingByForm: {
+      ...DEFAULT_SETTINGS.activeCoatingByForm,
+      ...(raw?.activeCoatingByForm ?? {}),
+    },
+  };
+  if (!ALL_FORMS[merged.activeFormId]) {
+    merged.activeFormId = DEFAULT_SETTINGS.activeFormId;
+  }
+  return merged;
+}
+
+function mergeBond(raw: Partial<BondState> | null | undefined): BondState {
+  const merged: BondState = {
+    ...DEFAULT_BOND,
+    ...(raw ?? {}),
+  };
+  merged.unlockedLetterIds = computeUnlockedLetters(merged);
+  return merged;
+}
+
 export async function loadAppState(): Promise<LoadedAppState> {
   if (window.selenaAPI?.isElectron) {
     const res = await window.selenaAPI.loadPersistedState();
     return {
-      settings: {
-        ...DEFAULT_SETTINGS,
-        ...(res.settings ?? {}),
-        activeCoatingByForm: {
-          ...DEFAULT_SETTINGS.activeCoatingByForm,
-          ...(res.settings?.activeCoatingByForm ?? {}),
-        },
-      },
-      bond: { ...DEFAULT_BOND, ...(res.bond ?? {}) },
+      settings: mergeSettings(res.settings),
+      bond: mergeBond(res.bond),
       coatings: res.coatings ?? [],
       vmds: res.vmds ?? [],
       voices: res.voices ?? [],
     };
   }
 
-  let settings = { ...DEFAULT_SETTINGS };
-  let bond = { ...DEFAULT_BOND };
+  let settings = mergeSettings(null);
+  let bond = mergeBond(null);
   try {
     const rawS = localStorage.getItem(LS_SETTINGS);
     if (rawS) {
-      const parsed = JSON.parse(rawS) as Partial<AppSettings>;
-      settings = {
-        ...DEFAULT_SETTINGS,
-        ...parsed,
-        activeCoatingByForm: {
-          ...DEFAULT_SETTINGS.activeCoatingByForm,
-          ...(parsed.activeCoatingByForm ?? {}),
-        },
-      };
+      settings = mergeSettings(JSON.parse(rawS) as Partial<AppSettings>);
     }
     const rawB = localStorage.getItem(LS_BOND);
     if (rawB) {
-      bond = { ...DEFAULT_BOND, ...(JSON.parse(rawB) as Partial<BondState>) };
+      bond = mergeBond(JSON.parse(rawB) as Partial<BondState>);
     }
   } catch {
     // Fallback to defaults

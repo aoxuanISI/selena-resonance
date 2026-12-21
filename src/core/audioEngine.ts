@@ -207,22 +207,36 @@ class SelenaAudioEngine {
     master.connect(ctx.destination);
 
     const configs: Record<FormId, { freqs: number[]; type: OscillatorType; spread: number }> = {
-      // Tempest: warm deep cello fifth + electric overtone
+      // Selena (PGR)
       tempest: { freqs: [130.81, 196.0, 293.66, 392.0], type: 'sawtooth', spread: 0.05 },
-      // Capriccio: airy flute / iris minor-major 7th
       capriccio: { freqs: [329.63, 392.0, 493.88, 659.25], type: 'sine', spread: 0.07 },
-      // Pianissimo: crystalline violin/harp shimmering chord
       pianissimo: { freqs: [293.66, 440.0, 554.37, 880.0], type: 'triangle', spread: 0.06 },
-      // Opera: bright warm grand piano major 9th
       opera: { freqs: [261.63, 329.63, 392.0, 587.33], type: 'triangle', spread: 0.04 },
-      // Siren: haunting abyssal resonant diminished/minor shimmer
       siren: { freqs: [146.83, 220.0, 261.63, 415.3], type: 'sine', spread: 0.09 },
+      // Melusine Lancer (silvery crystalline dragon lance harmonics)
+      melusine_lancer_1: { freqs: [329.63, 493.88, 659.25, 987.77], type: 'triangle', spread: 0.045 },
+      melusine_lancer_2: { freqs: [293.66, 440.0, 587.33, 880.0], type: 'sine', spread: 0.055 },
+      melusine_lancer_3: { freqs: [246.94, 369.99, 554.37, 987.77], type: 'sawtooth', spread: 0.04 },
+      melusine_lancer_red: { freqs: [220.0, 329.63, 466.16, 880.0], type: 'sawtooth', spread: 0.038 },
+      // Melusine Ruler (bright sunlit coastal azure sparkles)
+      melusine_ruler_1: { freqs: [392.0, 493.88, 587.33, 783.99], type: 'sine', spread: 0.05 },
+      melusine_ruler_2: { freqs: [349.23, 440.0, 523.25, 880.0], type: 'triangle', spread: 0.06 },
+      melusine_ruler_3: { freqs: [329.63, 493.88, 659.25, 1046.5], type: 'triangle', spread: 0.045 },
+      // Draco (imperial crimson-gold theater chords)
+      draco_beast_1: { freqs: [174.61, 220.0, 261.63, 440.0], type: 'triangle', spread: 0.055 },
+      draco_beast_2: { freqs: [146.83, 220.0, 293.66, 440.0], type: 'sawtooth', spread: 0.05 },
+      draco_beast_3: { freqs: [130.81, 196.0, 261.63, 392.0, 523.25], type: 'sawtooth', spread: 0.045 },
+      draco_alterego: { freqs: [196.0, 246.94, 329.63, 493.88], type: 'triangle', spread: 0.05 },
+      draco_queen: { freqs: [110.0, 164.81, 233.08, 329.63], type: 'sawtooth', spread: 0.07 },
     };
 
-    const cfg = configs[formId];
+    const cfg = configs[formId] ?? configs.pianissimo;
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(formId === 'tempest' ? 1100 : 2400, now);
+    filter.frequency.setValueAtTime(
+      formId === 'tempest' || formId.startsWith('draco_') ? 1350 : 2400,
+      now,
+    );
     filter.connect(master);
 
     cfg.freqs.forEach((freq, idx) => {
@@ -247,8 +261,20 @@ class SelenaAudioEngine {
       pianissimo: [440.0, 554.37, 659.25, 880.0, 1108.73],
       opera: [329.63, 392.0, 493.88, 587.33, 659.25],
       siren: [220.0, 261.63, 329.63, 311.13, 440.0],
+      melusine_lancer_1: [392.0, 493.88, 587.33, 783.99, 987.77],
+      melusine_lancer_2: [349.23, 440.0, 523.25, 659.25, 880.0],
+      melusine_lancer_3: [329.63, 493.88, 659.25, 987.77, 1318.5],
+      melusine_lancer_red: [293.66, 349.23, 440.0, 587.33, 880.0],
+      melusine_ruler_1: [440.0, 523.25, 659.25, 783.99, 1046.5],
+      melusine_ruler_2: [392.0, 493.88, 659.25, 783.99, 987.77],
+      melusine_ruler_3: [329.63, 440.0, 587.33, 880.0, 1174.66],
+      draco_beast_1: [261.63, 329.63, 392.0, 493.88, 523.25],
+      draco_beast_2: [220.0, 277.18, 329.63, 440.0, 554.37],
+      draco_beast_3: [196.0, 261.63, 329.63, 392.0, 523.25],
+      draco_alterego: [293.66, 369.99, 440.0, 587.33, 739.99],
+      draco_queen: [174.61, 220.0, 277.18, 349.23, 440.0],
     };
-    this.playGentlePluck(formId, scales[formId]);
+    this.playGentlePluck(formId, scales[formId] ?? scales.pianissimo);
   }
 
   private playGentlePluck(formId: FormId, freqs: number[]) {
@@ -359,6 +385,18 @@ class SelenaAudioEngine {
       pianissimo: [440, 554.37, 659.25, 880, 659.25, 554.37, 493.88, 554.37],
       opera: [329.63, 392, 523.25, 587.33, 523.25, 392, 349.23, 392],
       siren: [220, 261.63, 311.13, 392, 311.13, 261.63, 246.94, 220],
+      melusine_lancer_1: [329.63, 440, 493.88, 659.25, 587.33, 493.88, 440, 392],
+      melusine_lancer_2: [392, 493.88, 587.33, 783.99, 659.25, 587.33, 493.88, 440],
+      melusine_lancer_3: [293.66, 440, 587.33, 880, 739.99, 587.33, 493.88, 440],
+      melusine_lancer_red: [246.94, 369.99, 440, 587.33, 554.37, 440, 369.99, 329.63],
+      melusine_ruler_1: [392, 523.25, 587.33, 783.99, 659.25, 587.33, 523.25, 440],
+      melusine_ruler_2: [440, 523.25, 659.25, 783.99, 880, 659.25, 587.33, 523.25],
+      melusine_ruler_3: [349.23, 523.25, 659.25, 880, 783.99, 659.25, 523.25, 440],
+      draco_beast_1: [261.63, 311.13, 392, 466.16, 392, 349.23, 311.13, 293.66],
+      draco_beast_2: [220, 293.66, 349.23, 440, 415.3, 349.23, 293.66, 261.63],
+      draco_beast_3: [261.63, 329.63, 392, 523.25, 587.33, 523.25, 392, 329.63],
+      draco_alterego: [293.66, 369.99, 440, 587.33, 523.25, 440, 369.99, 329.63],
+      draco_queen: [196, 233.08, 293.66, 369.99, 349.23, 293.66, 233.08, 220],
     };
 
     const notes = melodies[formId];

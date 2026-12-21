@@ -17,7 +17,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { DEFAULT_SETTINGS } from '../src/core/forms';
+import { ALL_FORMS, CHARACTERS, CHARACTER_ORDER, DEFAULT_SETTINGS, HIDDEN_FORM_IDS } from '../src/core/forms';
 import type { AppSettings, BondState, CoatingAsset, FormId, MovementMode, VoiceEventType } from '../src/core/types';
 import { detectSelenaFormFromFilename, SelenaAssetStore } from './assetStore';
 
@@ -156,7 +156,7 @@ function openWardrobeWindow(tab = 'forms') {
     height: 680,
     minWidth: 760,
     minHeight: 540,
-    title: '赛琳娜 · 形态涂装馆 (Selena: Resonance)',
+    title: '星穹回响 · 赛琳娜 / 妖兰 / 德拉科 — 形态涂装馆',
     backgroundColor: '#090b16',
     autoHideMenuBar: true,
     webPreferences: {
@@ -298,42 +298,92 @@ if ($h -ne [IntPtr]::Zero -and [WinCheck]::GetWindowRect($h, [ref]$r)) {
 
 function rebuildTrayMenu() {
   if (!tray) return;
-  const formSubmenu: Electron.MenuItemConstructorOptions[] = [
-    { label: '赛琳娜 · 岚音 (Alt+1)', click: () => sendToWindow(petWindow, 'switch-form', 'tempest') },
-    { label: '赛琳娜 · 幻奏 (Alt+2)', click: () => sendToWindow(petWindow, 'switch-form', 'capriccio') },
-    { label: '赛琳娜 · 希声 (Alt+3)', click: () => sendToWindow(petWindow, 'switch-form', 'pianissimo') },
-    { label: '歌剧时期 · 人类 (Alt+4)', click: () => sendToWindow(petWindow, 'switch-form', 'opera') },
-  ];
 
-  if (showHiddenForms) {
-    formSubmenu.push({
-      label: '塞壬 · 异合回响 (Alt+5)',
-      click: () => sendToWindow(petWindow, 'switch-form', 'siren'),
+  const characterMenus: Electron.MenuItemConstructorOptions[] = CHARACTER_ORDER.map((charId) => {
+    const charDef = CHARACTERS[charId];
+    const items: Electron.MenuItemConstructorOptions[] = [];
+
+    charDef.classes.forEach((cls, clsIdx) => {
+      if (clsIdx > 0) {
+        items.push({ type: 'separator' });
+      }
+      if (charDef.classes.length > 1) {
+        items.push({ label: `— ${cls.label} —`, enabled: false });
+      }
+      cls.formIds.forEach((formId) => {
+        const f = ALL_FORMS[formId];
+        items.push({
+          label: `${f.shortName} · ${f.ascensionLabel}`,
+          click: () => {
+            petWindow?.show();
+            sendToWindow(petWindow, 'switch-form', formId);
+          },
+        });
+      });
     });
-  } else {
-    formSubmenu.push(
+
+    if (showHiddenForms && charDef.hiddenFormIds.length > 0) {
+      items.push({ type: 'separator' });
+      charDef.hiddenFormIds.forEach((hid) => {
+        const f = ALL_FORMS[hid];
+        items.push({
+          label: `${f.shortName}（剧情隐藏）`,
+          click: () => {
+            petWindow?.show();
+            sendToWindow(petWindow, 'switch-form', hid);
+          },
+        });
+      });
+    }
+
+    return {
+      label: `${charDef.name} (${charDef.sourceGame})`,
+      submenu: items,
+    };
+  });
+
+  if (!showHiddenForms) {
+    characterMenus.push(
       { type: 'separator' },
       {
         label: '剧情隐藏形态（已折叠）',
-        submenu: [
-          {
-            label: '展开 · 塞壬（异合回响）',
-            click: () => sendToWindow(petWindow, 'switch-form', 'siren'),
-          },
-        ],
+        submenu: HIDDEN_FORM_IDS.map((hid) => {
+          const f = ALL_FORMS[hid];
+          return {
+            label: `展开 · ${f.fullName}`,
+            click: () => {
+              petWindow?.show();
+              sendToWindow(petWindow, 'switch-form', hid);
+            },
+          };
+        }),
       },
     );
   }
 
   const menu = Menu.buildFromTemplate([
-    { label: '赛琳娜 · 回响 (Selena Resonance)', enabled: false },
+    { label: '星穹回响 v2.0 · 赛琳娜 / 妖兰 / 德拉科', enabled: false },
     { type: 'separator' },
     {
-      label: '切换赛琳娜形态',
-      submenu: formSubmenu,
+      label: '切换角色与形态',
+      submenu: characterMenus,
     },
     {
-      label: '唤出环形切换轮盘 (Alt+Shift+S)',
+      label: '切换下一位角色 (Alt+Q)',
+      click: () => {
+        petWindow?.show();
+        sendToWindow(petWindow, 'next-character');
+      },
+    },
+    {
+      label: '切换当前角色职阶 (Alt+Shift+C)',
+      click: () => {
+        petWindow?.show();
+        sendToWindow(petWindow, 'next-class');
+      },
+    },
+    {
+      label: '唤出三层环形切换轮盘 (Alt+Shift+S)',
       click: () => {
         petWindow?.show();
         sendToWindow(petWindow, 'toggle-wheel');
@@ -345,11 +395,11 @@ function rebuildTrayMenu() {
     },
     { type: 'separator' },
     {
-      label: '打开「官方全语音图鉴」',
+      label: '打开「官方全语音图鉴」（667+ 句中/日台词）',
       click: () => openWardrobeWindow('voices'),
     },
     {
-      label: '打开「形态涂装馆」（模型 / VMD / 诗笺）',
+      label: '打开「形态涂装馆」（模型 / VMD / 羁绊）',
       click: () => openWardrobeWindow('forms'),
     },
     {
@@ -362,7 +412,7 @@ function rebuildTrayMenu() {
       },
     },
     {
-      label: '隐藏 / 显示赛琳娜 (Alt+Shift+H)',
+      label: '隐藏 / 显示桌宠 (Alt+Shift+H)',
       click: () => {
         if (!petWindow) return;
         if (petWindow.isVisible()) petWindow.hide();
@@ -370,7 +420,7 @@ function rebuildTrayMenu() {
       },
     },
     { type: 'separator' },
-    { label: '退出赛琳娜桌宠', click: () => app.quit() },
+    { label: '退出星穹回响桌宠', click: () => app.quit() },
   ]);
   tray.setContextMenu(menu);
 }
@@ -389,18 +439,28 @@ function registerShortcuts() {
     sendToWindow(petWindow, 'toggle-wheel');
   });
 
-  const primaryForms: FormId[] = ['tempest', 'capriccio', 'pianissimo', 'opera'];
-  primaryForms.forEach((formId, idx) => {
-    safeRegister(`Alt+${idx + 1}`, () => {
+  safeRegister('Alt+Q', () => {
+    petWindow?.show();
+    sendToWindow(petWindow, 'next-character');
+  });
+
+  safeRegister('Alt+Shift+C', () => {
+    petWindow?.show();
+    sendToWindow(petWindow, 'next-class');
+  });
+
+  // Alt+1..4 switches forms within the currently active character + class
+  [0, 1, 2, 3].forEach((slotIdx) => {
+    safeRegister(`Alt+${slotIdx + 1}`, () => {
       petWindow?.show();
-      sendToWindow(petWindow, 'switch-form', formId);
+      sendToWindow(petWindow, 'switch-context-slot', slotIdx);
     });
   });
 
   safeRegister('Alt+5', () => {
     if (!showHiddenForms) return;
     petWindow?.show();
-    sendToWindow(petWindow, 'switch-form', 'siren');
+    sendToWindow(petWindow, 'switch-context-slot', 4);
   });
 
   safeRegister('Alt+Shift+W', () => {
@@ -597,7 +657,7 @@ async function tryAutoImportDownloadFile(filePath: string, activateForm = true):
         [coating.formId]: coating.id,
       },
     };
-    if (activateForm && (coating.formId !== 'siren' || mergedSettings.showHiddenForms)) {
+    if (activateForm && (!HIDDEN_FORM_IDS.includes(coating.formId) || mergedSettings.showHiddenForms)) {
       mergedSettings.activeFormId = coating.formId;
     }
     store.saveSettings(mergedSettings);
@@ -728,7 +788,7 @@ app.whenReady().then(() => {
   createPetWindow();
 
   tray = new Tray(createTrayIcon());
-  tray.setToolTip('赛琳娜 · 回响 (Selena 3D 桌宠)');
+  tray.setToolTip('星穹回响 v2.0 · 赛琳娜 / 妖兰 / 德拉科 (3D 桌宠)');
   tray.on('double-click', () => {
     petWindow?.show();
     sendToWindow(petWindow, 'toggle-wheel');
