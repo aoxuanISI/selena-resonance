@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dist-electron/
+release/
+extracted-selena-voices/
+tools/vgmstream/
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,44 @@
+appId: com.selenaresonance.desktoppet
+productName: 赛琳娜·回响 Selena Resonance
+copyright: Copyright © 2026 Selena Resonance Fan Project
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+extraResources:
+  - from: tools
+    to: tools
+asar: true
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  artifactName: "Selena-Resonance-${version}-${arch}-${target}.${ext}"
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 赛琳娜·回响 桌宠
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+portable:
+  artifactName: "Selena-Resonance-${version}-Windows-Portable.exe"
+mac:
+  icon: build/icon.png
+  category: public.app-category.entertainment
+  target:
+    - dmg
+linux:
+  icon: build/icon.png
+  target:
+    - AppImage
+  category: Utility

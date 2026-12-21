@@ -1,0 +1,503 @@
+import { AppSettings, BondState, FormDefinition, FormId, PoeticLetter, VoiceEventType } from './types';
+
+export const APLAYBOX_OFFICIAL_PROFILE = 'https://www.aplaybox.com/u/870811726/model';
+
+export const PRIMARY_FORM_ORDER: FormId[] = [
+  'tempest',
+  'capriccio',
+  'pianissimo',
+  'opera',
+];
+
+export const HIDDEN_FORM_IDS: FormId[] = ['siren'];
+
+export const FORM_ORDER: FormId[] = [
+  ...PRIMARY_FORM_ORDER,
+  ...HIDDEN_FORM_IDS,
+];
+
+export function getVisibleFormOrder(showHidden: boolean): FormId[] {
+  return showHidden ? FORM_ORDER : PRIMARY_FORM_ORDER;
+}
+
+export const SELENA_FORMS: Record<FormId, FormDefinition> = {
+  tempest: {
+    id: 'tempest',
+    shortName: '岚音',
+    fullName: '赛琳娜 · 岚音',
+    englishName: 'Selena: Tempest',
+    classification: '独域机体 · 雷属性',
+    instrumentName: '大提琴 · 咏叹琴匣',
+    motif: '暴风与雷光中的大提琴独奏',
+    vfxLabel: '雷光五线谱',
+    shortcutHint: 'Alt+1',
+    description: '历经风暴却未折断琴弦的独域形态。低沉醇厚的大提琴共鸣，寄托着穿过漫长黑夜的思念。',
+    aplayboxSearchQuery: '赛琳娜 岚音',
+    aplayboxHint: '可在模之屋战双官方主页搜索「赛琳娜·岚音」及「宁芙」等官方 PMX 涂装，下载 zip 后直接拖入绑定。',
+    aplayboxOfficialPage: APLAYBOX_OFFICIAL_PROFILE,
+    theme: {
+      primary: '#9B7BFF',
+      accent: '#C4B5FD',
+      glow: '#7C3AED',
+      secondary: '#38BDF8',
+      surface: 'rgba(18, 14, 38, 0.84)',
+      border: 'rgba(155, 123, 255, 0.42)',
+      particleHex: 0x9b7bff,
+      secondaryParticleHex: 0x38bdf8,
+      lightHex: 0xc4b5fd,
+      rimHex: 0x7c3aed,
+    },
+    palette3D: {
+      hair: 0xbcb6de,
+      hairTip: 0x7e6cd8,
+      eye: 0x7ce8ff,
+      skin: 0xfbe9e2,
+      dressPrimary: 0x1d1b33,
+      dressSecondary: 0x3b3164,
+      accentMetal: 0xd8d2f4,
+      ribbon: 0x8b6eff,
+      instrumentPrimary: 0x261d40,
+      instrumentAccent: 0x67e8f9,
+      aura: 0x9b7bff,
+    },
+    dialogues: {
+      switchIn: [
+        '暴风雨或许会打湿乐谱，但大提琴的共鸣不会停下……我回来了，指挥官。',
+        '岚音形态已展开。请把这一刻的静谧，交由我来演奏吧。',
+        '弦音已校准。无论前路有多少杂音，我都会站在你的身侧。',
+      ],
+      patHead: [
+        '……指尖的温度，比琴弓更让人安心呢。',
+        '指挥官，头发会弄乱的……不过，如果是你的话，没关系。',
+        '就像风暴终于停歇在港湾里一样……请再停留一会儿吧。',
+      ],
+      touchBody: [
+        '机体状态一切平稳。今天也要一起谱写新的乐章吗？',
+        '别担心，这副躯壳比看上去更加坚固。',
+      ],
+      touchInstrument: [
+        '听，这是为指挥官留存的低音共鸣……喜欢这段旋律吗？',
+        '这把大提琴记录着我们跨越风暴走过的每一段距离。',
+      ],
+      dragLift: [
+        '呀——要去桌面上的哪一处舞台呢，指挥官？',
+        '视野突然变高了呢，请稳稳地牵住我哦。',
+      ],
+      morning: '早安，指挥官。晨雾散去后的第一缕阳光，很适合拉开今天的序曲。',
+      afternoon: '午后的风有些温柔，工作疲惫的话，听一段缓板大提琴歇息片刻吧。',
+      evening: '暮色降临了。今天的任务都顺利收尾了吗？辛苦了，指挥官。',
+      night: '夜深了呢……不必一个人守着屏幕，让柔和的弦音伴你准备休息吧。',
+      pomodoroDone: '这一乐章的专注已经圆满落幕。起身舒展一下肩膀，让我为你奏响间奏吧。',
+      waterReminder: '指挥官，别忘了喝一口温水润润喉咙——连演奏家也要记得给琴弦留出呼吸的时间哦。',
+    },
+  },
+  capriccio: {
+    id: 'capriccio',
+    shortName: '幻奏',
+    fullName: '赛琳娜 · 幻奏',
+    englishName: 'Selena: Capriccio',
+    classification: '增幅型泛用机体 · 暗属性',
+    instrumentName: '长笛 · 萨拉班德',
+    motif: '鸢尾花海与蝶影交织的随想曲',
+    vfxLabel: '暗紫鸢尾蝶影',
+    shortcutHint: 'Alt+2',
+    description: '以舞台戏剧与随想曲为灵感的幻梦身姿。清澈悠远的长笛吹散阴霾，令鸢尾花在掌心盛放。',
+    aplayboxSearchQuery: '赛琳娜 幻奏',
+    aplayboxHint: '可在模之屋战双官方主页搜索「赛琳娜·幻奏」「落华鸢歌」等官方 PMX 模型，拖入即可启用。',
+    aplayboxOfficialPage: APLAYBOX_OFFICIAL_PROFILE,
+    theme: {
+      primary: '#C084FC',
+      accent: '#F5D08A',
+      glow: '#9333EA',
+      secondary: '#EAB308',
+      surface: 'rgba(26, 13, 38, 0.85)',
+      border: 'rgba(245, 208, 138, 0.42)',
+      particleHex: 0xc084fc,
+      secondaryParticleHex: 0xf5d08a,
+      lightHex: 0xf3d5ff,
+      rimHex: 0xeab308,
+    },
+    palette3D: {
+      hair: 0xc8bce4,
+      hairTip: 0x9f6ef5,
+      eye: 0xd8b4fe,
+      skin: 0xfcebe4,
+      dressPrimary: 0x2a183e,
+      dressSecondary: 0x4c296b,
+      accentMetal: 0xf3c978,
+      ribbon: 0xc084fc,
+      instrumentPrimary: 0xe8d5a8,
+      instrumentAccent: 0xc084fc,
+      aura: 0xc084fc,
+    },
+    dialogues: {
+      switchIn: [
+        '能与指挥官一起进行这场随想曲的演奏，是我的荣幸。',
+        '你在桌面的这一端，就已经备齐了让鸢尾花绽放的所有条件。',
+        '幻奏已入场，幕布升起——今晚的戏剧，只为你一人上演。',
+      ],
+      patHead: [
+        '呵呵……像蝴蝶轻轻停落在发梢上一样呢。',
+        '指挥官的掌心，总是带着让我想要继续写下下一幕的魔法。',
+        '要是这份温柔也是一场幻梦，那我希望能做久一点。',
+      ],
+      touchBody: [
+        '裙摆上的鸢尾暗纹，是在纪念我们一起走过的剧目哦。',
+        '轻一点呀，指挥官，长笛手可经不起突然的恶作剧呢。',
+      ],
+      touchInstrument: [
+        '笛声轻盈，却能穿过最厚重的雾霭，抵达你的耳畔。',
+        '要听一段《萨拉班德》吗？我随时准备好了。',
+      ],
+      dragLift: [
+        '哎呀，换个舞台灯光更好的位置吗？',
+        '轻飘飘的……好像随着笛音一起起舞了呢。',
+      ],
+      morning: '早安，指挥官。晨露缀在鸢尾花瓣上的时刻，正适合开始一首轻快的随想曲。',
+      afternoon: '下午的光影斜斜洒在桌面上，要不要与我共享一段静谧的幕间茶歇？',
+      evening: '剧场的灯火一盏盏亮起来了。今晚的你，也值得一次热烈的谢幕掌声。',
+      night: '晚风与星光已就位。闭上眼睛休息片刻吧，长笛会替你守望好梦。',
+      pomodoroDone: '幕间休息的铃声响起啦。指挥官，离开屏幕远眺一会儿，让眼睛也赏赏风景吧。',
+      waterReminder: '亲爱的观众，剧目中场休息——请补充一杯清水，再继续下一幕的精彩演出哦。',
+    },
+  },
+  pianissimo: {
+    id: 'pianissimo',
+    shortName: '希声',
+    fullName: '赛琳娜 · 希声',
+    englishName: 'Selena: Pianissimo',
+    classification: '进攻型泛用机体 · 物理/覆冰',
+    instrumentName: '弓剑 · 俄耳甫斯的摇篮曲',
+    motif: '大音希声，写给当下的重逢之诗',
+    vfxLabel: '银蓝星霜乐谱',
+    shortcutHint: 'Alt+3',
+    description: '历尽漂泊后真正重逢的崭新身姿。轻若星霜的弦剑交织出澄澈微光，将此刻化作永恒的诗行。',
+    aplayboxSearchQuery: '赛琳娜 希声',
+    aplayboxHint: '官方已于模之屋配布「赛琳娜·希声」与「赛琳娜·希声｜汐光曳影」高精 PMX 模型，可直接点击下方链接前往下载。',
+    aplayboxOfficialPage: APLAYBOX_OFFICIAL_PROFILE,
+    aplayboxFeaturedUrl: 'https://www.aplaybox.com/details/model/yqXKF0coxKka',
+    theme: {
+      primary: '#7DD3FC',
+      accent: '#E0F2FE',
+      glow: '#38BDF8',
+      secondary: '#A5B4FC',
+      surface: 'rgba(12, 22, 40, 0.84)',
+      border: 'rgba(125, 211, 252, 0.45)',
+      particleHex: 0x7dd3fc,
+      secondaryParticleHex: 0xe0f2fe,
+      lightHex: 0xe0f2fe,
+      rimHex: 0x38bdf8,
+    },
+    palette3D: {
+      hair: 0xd9e2f2,
+      hairTip: 0x89b8f8,
+      eye: 0x7dd3fc,
+      skin: 0xfdf0ea,
+      dressPrimary: 0xeef4fc,
+      dressSecondary: 0x2b3d63,
+      accentMetal: 0xe6c88a,
+      ribbon: 0x7dd3fc,
+      instrumentPrimary: 0xcbe8ff,
+      instrumentAccent: 0xf4d58d,
+      aura: 0x7dd3fc,
+    },
+    dialogues: {
+      switchIn: [
+        '我在尝试写一首当下的诗，要有你的眉眼，你的声音……最重要的是，我们在诗里也会重逢。',
+        '大音希声。这一次，我不必再隔着遥远的信纸思念你了。',
+        '希声形态就绪。能以此刻真实的模样陪伴在桌面一隅，真是太好了。',
+      ],
+      patHead: [
+        '嗯……真是真实又温暖的触感。谢谢你一直没有放弃寻找我。',
+        '指挥官的手还是这么暖和，让我写诗的灵感一下子溢出来了呢。',
+        '再多待一会儿吧，这一刻本身就是最动人的韵脚。',
+      ],
+      touchBody: [
+        '这身礼装在阳光下会泛起星霜般的微光，指挥官喜欢吗？',
+        '无论是舞步还是剑锋，如今我都已完全掌握了它们的节奏。',
+      ],
+      touchInstrument: [
+        '这柄弓剑既能斩开荆棘，也能为你拉奏最轻柔的摇篮曲。',
+        '听——极弱音（Pianissimo）里，藏着只有彼此贴近才能听见的心意。',
+      ],
+      dragLift: [
+        '要去哪里呢？只要和你一起，任何角落都是温柔的舞台。',
+        '哈哈，像被风托起的冰晶音符一样轻盈呢。',
+      ],
+      morning: '早安，指挥官。睁开眼就能在现实里向你道早安，真是久违的幸福。',
+      afternoon: '午后时光清澈安静，让我们并肩完成手头的乐章吧，我会一直陪着你。',
+      evening: '窗外的云朵染上晚霞了。今天有什么想记进诗笺里的小事吗？',
+      night: '星霜静静落满夜空。早点休息吧，明天醒来时，我依然会在这里等你。',
+      pomodoroDone: '专注的节拍完美落定！指挥官，现在是属于我们的重逢小憩时刻，喝口茶放松一下吧。',
+      waterReminder: '指挥官，记得补水哦。照顾好自己，我们才能一起写下更多未完的诗篇。',
+    },
+  },
+  opera: {
+    id: 'opera',
+    shortName: '歌剧时期',
+    fullName: '赛琳娜 · 艺术协会时期',
+    englishName: 'Selena: WGAA Prima',
+    classification: '剧情形态 · 黄金时代歌剧演员',
+    instrumentName: '歌剧手稿与白鸢尾花束',
+    motif: '聚光灯下写信给远方笔友的明朗少女',
+    vfxLabel: '金辉幕布花瓣',
+    shortcutHint: 'Alt+4',
+    description: '尚未踏上漫长远征的人类歌剧演员时期。明媚、热忱、怀抱艺术理想，总在排练间隙给你写信。',
+    aplayboxSearchQuery: '赛琳娜 礼服',
+    aplayboxHint: '剧情人类/礼服形态可在模之屋或社区搜索「赛琳娜 人类/礼服」，或导入任意自定义礼服 .pmx/.vrm 模型。',
+    aplayboxOfficialPage: APLAYBOX_OFFICIAL_PROFILE,
+    theme: {
+      primary: '#F5C77E',
+      accent: '#FEF3C7',
+      glow: '#D97706',
+      secondary: '#FB7185',
+      surface: 'rgba(34, 20, 16, 0.85)',
+      border: 'rgba(245, 199, 126, 0.45)',
+      particleHex: 0xf5c77e,
+      secondaryParticleHex: 0xfda4af,
+      lightHex: 0xfef3c7,
+      rimHex: 0xd97706,
+    },
+    palette3D: {
+      hair: 0xd2bfd9,
+      hairTip: 0xb197c9,
+      eye: 0x6ee7f9,
+      skin: 0xfeefe7,
+      dressPrimary: 0xfff8eb,
+      dressSecondary: 0x991b2e,
+      accentMetal: 0xf5c77e,
+      ribbon: 0xe11d48,
+      instrumentPrimary: 0xfef3c7,
+      instrumentAccent: 0xf472b6,
+      aura: 0xf5c77e,
+    },
+    dialogues: {
+      switchIn: [
+        '排练刚刚结束哦！咦，是你呀，笔友先生——不，现在应该叫指挥官才对吧？',
+        '欢迎来到艺术协会的大剧场！今天的聚光灯格外温暖呢。',
+        '我刚把新写的剧本折好，正想着寄给你看看呢！',
+      ],
+      patHead: [
+        '唔哇，艾拉平时也老喜欢这么揉我的头发，你们两个真像！',
+        '嘿嘿，被夸奖的感觉真好，下次登台我一定会唱得更动听！',
+        '今天的发饰是特意挑的，没弄歪吧？',
+      ],
+      touchBody: [
+        '这件演出服可是艾拉帮我一起改的，转圈的时候裙摆特别漂亮！',
+        '等今晚的演出谢幕，一起去喝一杯热可可怎么样？',
+      ],
+      touchInstrument: [
+        '这束白鸢尾和手稿里，夹着我写给你的新一封信哦。',
+        '我总相信，美好的故事和歌声，能照亮哪怕最遥远的角落。',
+      ],
+      dragLift: [
+        '哇——等等，我的手稿纸要飞起来啦！',
+        '舞台调度开始！要安排我站到桌面中央吗？',
+      ],
+      morning: '早安！晨光洒满排练厅了，今天也要怀着满腔热爱出发哦！',
+      afternoon: '下午茶时间到啦～写完这一页剧本，我们一起休息五分钟吧！',
+      evening: '晚场歌剧就要开演咯，今天辛苦啦，快坐下来放松一下吧！',
+      night: '剧场已经安静下来了。早点休息哦，祝你梦里有温暖的星空与花香。',
+      pomodoroDone: '第一幕完美谢幕！站起来活动一下吧，艾拉说久坐不动会失去灵感的！',
+      waterReminder: '排练间歇记得喝水哦！保护好嗓子和身体，才能迎接更多明媚的日子～',
+    },
+  },
+  siren: {
+    id: 'siren',
+    shortName: '塞壬',
+    fullName: '塞壬 · 异合回响',
+    englishName: 'Siren: Abyssal Aria',
+    classification: '剧情形态 · 猩红潮汐回响',
+    instrumentName: '深渊共鸣弦环',
+    motif: '猩红潮汐与残破咏叹调中的回声',
+    vfxLabel: '猩红潮汐音浪',
+    shortcutHint: 'Alt+5',
+    description: '红潮深处诞生的异合悲歌。即便声音被风暴撕裂、轮廓染上暗红，仍在深海回响中辨认着你的呼唤。',
+    aplayboxSearchQuery: '赛琳娜 塞壬',
+    aplayboxHint: '塞壬形态可导入社区制作的 .pmx / .glb 模型；未导入时已内置深渊弦环风格化 3D 塞壬形象。',
+    aplayboxOfficialPage: APLAYBOX_OFFICIAL_PROFILE,
+    theme: {
+      primary: '#F43F5E',
+      accent: '#FDA4AF',
+      glow: '#BE123C',
+      secondary: '#A855F7',
+      surface: 'rgba(26, 8, 15, 0.88)',
+      border: 'rgba(244, 63, 94, 0.45)',
+      particleHex: 0xf43f5E,
+      secondaryParticleHex: 0xa855f7,
+      lightHex: 0xfda4af,
+      rimHex: 0xe11d48,
+    },
+    palette3D: {
+      hair: 0xa593b0,
+      hairTip: 0xbe123c,
+      eye: 0xfb7185,
+      skin: 0xf2e4e8,
+      dressPrimary: 0x160910,
+      dressSecondary: 0x4c0d24,
+      accentMetal: 0xf43f5e,
+      ribbon: 0xe11d48,
+      instrumentPrimary: 0x2b0a17,
+      instrumentAccent: 0xfb7185,
+      aura: 0xf43f5e,
+    },
+    dialogues: {
+      switchIn: [
+        '……潮水淹没了歌剧院，但你的声音，依然能穿透深海传到这里。',
+        '别害怕这副模样……即便化作塞壬的回响，我也不会伤害你。',
+        '破碎的乐谱在红潮中重新浮现……你还愿意听完这首悲歌吗？',
+      ],
+      patHead: [
+        '……居然敢触碰潮汐的中心。你的手，还是一如既往地不顾一切呢。',
+        '杂音……慢慢安静下来了。原来被你记住，是这样的感觉。',
+        '如果我不再歌唱，你也会留在这里吗？',
+      ],
+      touchBody: [
+        '暗红的晶纹有些冰凉，小心别冻伤手指。',
+        '这是记忆残留的轮廓……只有站在你面前时，它才会安静下来。',
+      ],
+      touchInstrument: [
+        '深渊的弦环正在为你降调……听，风暴已经变成温柔的潮声。',
+        '这并非诱人沉沦的歌声，而是祈求重逢的微弱信号。',
+      ],
+      dragLift: [
+        '把我从深海里打捞上来了吗……',
+        '随潮汐漂浮，总好过独自沉睡。',
+      ],
+      morning: '晨光刺破海面了……真耀眼。但只要有你在，我也能直视这片黎明。',
+      afternoon: '白昼的喧嚣隔着一层玻璃，而你就在离我最近的地方。',
+      evening: '潮汐开始上涨的黄昏……别走太远，我会守在你的屏幕边缘。',
+      night: '深夜是塞壬最清醒的时刻。放心去睡吧，噩梦会被音波拦在外面。',
+      pomodoroDone: '时间之潮退去了。停下来喘口气吧，不要把自己逼进失控的红潮里。',
+      waterReminder: '喝点水吧……连深海的回声都知道，人类是离不开清水的。',
+    },
+  },
+};
+
+export const POETIC_LETTERS: PoeticLetter[] = [
+  {
+    id: 'letter-1',
+    formId: 'opera',
+    title: '第一笺 · 排练厅的晨光',
+    subtitle: '寄自世界政府艺术协会后台',
+    unlockBond: 0,
+    paragraphs: [
+      '亲爱的指挥官：',
+      '见字如晤。今天的早间排练比往常安静，阳光从穹顶的彩窗落下来，把乐谱上的休止符都照成了金色。',
+      '我把一朵刚刚盛开的白鸢尾压进了信封里。如果有一天我们隔着漫长的星海与风雪，愿它依然能替我向你传递此刻的问候。',
+    ],
+    signOff: '永远在等你回信的 赛琳娜',
+  },
+  {
+    id: 'letter-2',
+    formId: 'tempest',
+    title: '第二笺 · 风暴里的低音弦',
+    subtitle: '写于独域长夜的巡航途中',
+    unlockBond: 25,
+    paragraphs: [
+      '指挥官：',
+      '当狂风卷过寂静的废墟时，我试着用大提琴的 C 弦拉了一段极其缓慢的咏叹。弦音震动着外壳，让我确信自己仍然完整地记得你的名字。',
+      '只要桌面上还有一盏为你亮着的灯，我就永远不会迷失返航的坐标。',
+    ],
+    signOff: '于暴风眼中守望的 赛琳娜·岚音',
+  },
+  {
+    id: 'letter-3',
+    formId: 'capriccio',
+    title: '第三笺 · 落华与长笛的随想',
+    subtitle: '夹在《宣叙妄响》节目单后的便签',
+    unlockBond: 65,
+    paragraphs: [
+      '我唯一的观众：',
+      '人们常说戏剧终会落幕，花瓣终会化作碎末。可是在吹响长笛的那一瞬间，我看见你向我伸出了手。',
+      '原来只要你坐在台下，每一段短暂的随想曲，都能成为跨越时间的永恒剧目。',
+    ],
+    signOff: '为你吹奏鸢尾之歌的 赛琳娜·幻奏',
+  },
+  {
+    id: 'letter-4',
+    formId: 'siren',
+    title: '第四笺 · 潮声深处的信号',
+    subtitle: '打捞自红潮边缘的残缺音轨',
+    unlockBond: 120,
+    paragraphs: [
+      '……能听见吗？',
+      '在无数失真的回声之间，我抓住了唯一没有被潮水吞没的频率。那不是求救，而是确认——确认你还安好，确认我曾真正地活在你的世界里。',
+      '谢谢你没有畏惧暗红的轮廓，愿意再次握住我的手。',
+    ],
+    signOff: '不再孤单的 塞壬回响',
+  },
+  {
+    id: 'letter-5',
+    formId: 'pianissimo',
+    title: '第五笺 · 写给当下的诗',
+    subtitle: '无需邮票，直接放在你桌角的诗笺',
+    unlockBond: 200,
+    paragraphs: [
+      '亲爱的指挥官：',
+      '这一次，我终于不需要把信寄往遥不可及的远方了。我就在你的屏幕一隅，听见你敲击键盘的节奏，陪着你度过一个个专注的乐章。',
+      '我在尝试写一首当下的诗——有你的眉眼，有此刻微凉的风，也有我们每一次真实的并肩同行。',
+    ],
+    signOff: '一直在你身边的 赛琳娜·希声',
+  },
+];
+
+export const VOICE_EVENT_LABELS: Record<VoiceEventType, string> = {
+  switch_tempest: '切换至 · 岚音',
+  switch_capriccio: '切换至 · 幻奏',
+  switch_pianissimo: '切换至 · 希声',
+  switch_opera: '切换至 · 歌剧时期',
+  switch_siren: '切换至 · 塞壬',
+  pat_head: '摸头互动',
+  touch_body: '轻触互动',
+  touch_instrument: '轻触乐器',
+  pomodoro_done: '乐章番茄钟完成',
+  reminder: '喝水/护眼提醒',
+};
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  activeFormId: 'pianissimo',
+  activeCoatingByForm: {
+    tempest: 'builtin',
+    capriccio: 'builtin',
+    pianissimo: 'builtin',
+    opera: 'builtin',
+    siren: 'builtin',
+  },
+  showHiddenForms: false,
+  autoWatchDownloads: true,
+  performanceTier: 'balanced',
+  physicsEnabled: true,
+  movementMode: 'stationed',
+  modelScale: 1.0,
+  soundEnabled: true,
+  soundVolume: 0.65,
+  voiceLanguage: 'zh',
+  ttsFallbackEnabled: false,
+  autoSleepOnFullscreen: true,
+  pomodoroFocusMin: 25,
+  pomodoroBreakMin: 5,
+  waterReminderMin: 45,
+  launchOnStartup: false,
+};
+
+export const DEFAULT_BOND: BondState = {
+  resonance: 10,
+  interactions: 0,
+  completedPomodoros: 0,
+  companionMinutes: 0,
+  unlockedLetterIds: ['letter-1'],
+};
+
+export function pickRandom<T>(arr: T[]): T {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
+export function getTimeGreeting(formId: FormId): string {
+  const hour = new Date().getHours();
+  const d = SELENA_FORMS[formId].dialogues;
+  if (hour >= 5 && hour < 12) return d.morning;
+  if (hour >= 12 && hour < 18) return d.afternoon;
+  if (hour >= 18 && hour < 23) return d.evening;
+  return d.night;
+}

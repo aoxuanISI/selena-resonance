@@ -1,0 +1,836 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Compass,
+  Eye,
+  Footprints,
+  Layers,
+  Music,
+  Orbit,
+  Sparkles,
+  Timer,
+  Volume2,
+} from 'lucide-react';
+import { audioEngine } from '../core/audioEngine';
+import { getVisibleFormOrder, SELENA_FORMS } from '../core/forms';
+import {
+  OfficialVoiceLine,
+  pickOfficialVoiceLine,
+} from '../core/officialVoices';
+import { importWebModelFiles } from '../core/storage';
+import {
+  ActionState,
+  AppSettings,
+  BondState,
+  CoatingAsset,
+  FormId,
+  HitZone,
+  VmdMotionAsset,
+  VoiceAsset,
+  VoiceEventType,
+} from '../core/types';
+import { SelenaSceneController } from '../engine/SelenaScene';
+import { MusicBar } from './MusicBar';
+import { PomodoroPanel } from './PomodoroPanel';
+import { RadialWheel } from './RadialWheel';
+import { WardrobeTab, WardrobeWindow } from './WardrobeWindow';
+
+interface SpeechBubbleData {
+  title: string;
+  zh: string;
+  jp?: string;
+}
+
+interface PetOverlayProps {
+  settings: AppSettings;
+  bond: BondState;
+  coatings: CoatingAsset[];
+  vmds: VmdMotionAsset[];
+  voices: VoiceAsset[];
+  onSelectForm: (formId: FormId) => void;
+  onSelectCoating: (formId: FormId, coatingId: string) => void;
+  onAddCoating: (coating: CoatingAsset) => void;
+  onDeleteCoating: (coatingId: string) => void;
+  onAddVmd: (vmd: VmdMotionAsset) => void;
+  onDeleteVmd: (vmdId: string) => void;
+  onAddVoice: (voice: VoiceAsset) => void;
+  onAddVoicesBatch: (voices: VoiceAsset[]) => void;
+  onDeleteVoice: (voiceId: string) => void;
+  onUpdateSettings: (patch: Partial<AppSettings>) => void;
+  onGainBond: (points: number, meta?: { interaction?: boolean; pomodoro?: boolean }) => void;
+}
+
+export const PetOverlay: React.FC<PetOverlayProps> = ({
+  settings,
+  bond,
+  coatings,
+  vmds,
+  voices,
+  onSelectForm,
+  onSelectCoating,
+  onAddCoating,
+  onDeleteCoating,
+  onAddVmd,
+  onDeleteVmd,
+  onAddVoice,
+  onAddVoicesBatch,
+  onDeleteVoice,
+  onUpdateSettings,
+  onGainBond,
+}) => {
+  const isElectron = Boolean(window.selenaAPI?.isElectron);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const controllerRef = useRef<SelenaSceneController | null>(null);
+
+  const [wheelOpen, setWheelOpen] = useState(false);
+  const [musicOpen, setMusicOpen] = useState(false);
+  const [pomodoroOpen, setPomodoroOpen] = useState(false);
+  const [wardrobeOpen, setWardrobeOpen] = useState(false);
+  const [wardrobeTab, setWardrobeTab] = useState<WardrobeTab>('forms');
+
+  const [isPerforming, setIsPerforming] = useState(false);
+  const [isMusicRhythm, setIsMusicRhythm] = useState(false);
+  const [dockVisible, setDockVisible] = useState(!isElectron);
+  const [checkerBackdrop, setCheckerBackdrop] = useState(false);
+  const [asleepBanner, setAsleepBanner] = useState(false);
+  const [modelStatus, setModelStatus] = useState<{ loading: boolean; error: string | null; label: string }>({
+    loading: false,
+    error: null,
+    label: '',
+  });
+
+  // Web-mode Taskbar Stroll preview offset (-30% to +30%)
+  const [webStrollX, setWebStrollX] = useState(0);
+  const webStrollDirRef = useRef<1 | -1>(1);
+
+  // Speech bubble state with official line title + CN/JP text
+  const [bubble, setBubble] = useState<SpeechBubbleData | null>(null);
+  const bubbleTimerRef = useRef<number | null>(null);
+
+  // Electron click-through ref tracking
+  const overModelRef = useRef(false);
+  const overUiRef = useRef(false);
+
+  const visibleForms = getVisibleFormOrder(settings.showHiddenForms);
+  const activeForm = SELENA_FORMS[settings.activeFormId];
+
+  const syncElectronHitTest = useCallback(() => {
+    if (!window.selenaAPI?.isElectron) return;
+    const interactive =
+      overModelRef.current ||
+      overUiRef.current ||
+      wheelOpen ||
+      musicOpen ||
+      pomodoroOpen ||
+      wardrobeOpen;
+    window.selenaAPI.setIgnoreMouseEvents(!interactive, { forward: true });
+  }, [wheelOpen, musicOpen, pomodoroOpen, wardrobeOpen]);
+
+  useEffect(() => {
+    syncElectronHitTest();
+  }, [syncElectronHitTest]);
+
+  const showBubble = useCallback((data: SpeechBubbleData | string, durationMs = 6200) => {
+    const next: SpeechBubbleData =
+      typeof data === 'string' ? { title: activeForm.vfxLabel, zh: data } : data;
+    setBubble(next);
+    if (bubbleTimerRef.current !== null) {
+      window.clearTimeout(bubbleTimerRef.current);
+    }
+    bubbleTimerRef.current = window.setTimeout(() => {
+      setBubble(null);
+      bubbleTimerRef.current = null;
+    }, durationMs);
+  }, [activeForm.vfxLabel]);
+
+  const voicesRef = useRef(voices);
+  voicesRef.current = voices;
+  const activeFormIdRef = useRef(settings.activeFormId);
+  activeFormIdRef.current = settings.activeFormId;
+
+  const speakOfficialLine = useCallback(
+    (line: OfficialVoiceLine, event?: VoiceEventType, actionOverride?: ActionState) => {
+      audioEngine.playOfficialLine({
+        lineId: line.id,
+        formId: line.formId,
+        textZh: line.zh,
+        textJp: line.jp,
+        event,
+        voices: voicesRef.current,
+      });
+
+      const derivedAction: ActionState =
+        actionOverride ??
+        (line.trigger === 'patHead' || line.trigger === 'affection'
+          ? 'pat'
+          : line.trigger === 'instrument'
+            ? 'perform'
+            : line.trigger === 'dragLift'
+              ? 'drag'
+              : 'greet');
+      controllerRef.current?.setAction(derivedAction, derivedAction === 'perform' ? 4400 : 2800);
+
+      showBubble({ title: line.title, zh: line.zh, jp: line.jp }, 6800);
+    },
+    [showBubble],
+  );
+
+  const handleHitZoneClick = useCallback(
+    (zone: HitZone) => {
+      const fId = activeFormIdRef.current;
+      if (zone === 'head') {
+        const line = pickOfficialVoiceLine(fId, ['patHead', 'affection']);
+        speakOfficialLine(line, 'pat_head', 'pat');
+        onGainBond(4, { interaction: true });
+      } else if (zone === 'instrument') {
+        const line = pickOfficialVoiceLine(fId, ['instrument']);
+        speakOfficialLine(line, 'touch_instrument', 'perform');
+        onGainBond(5, { interaction: true });
+      } else {
+        const line = pickOfficialVoiceLine(fId, ['touchBody', 'idle', 'affection']);
+        speakOfficialLine(line, 'touch_body', 'greet');
+        onGainBond(3, { interaction: true });
+      }
+    },
+    [onGainBond, speakOfficialLine],
+  );
+
+  // Initialize Three.js Scene Controller once
+  useEffect(() => {
+    if (!stageRef.current) return;
+    const ctrl = new SelenaSceneController(stageRef.current, settings.activeFormId, {
+      onHitZoneClick: handleHitZoneClick,
+      onDoubleClickModel: () => setWheelOpen((o) => !o),
+      onPointerOverModelChange: (isOver) => {
+        overModelRef.current = isOver;
+        if (isOver) setDockVisible(true);
+        syncElectronHitTest();
+      },
+      onScaleChange: (newScale) => onUpdateSettings({ modelScale: newScale }),
+      onModelStatusChange: (status) => setModelStatus(status),
+    });
+    controllerRef.current = ctrl;
+
+    // Initial official greeting line
+    const greetingTimer = window.setTimeout(() => {
+      const line = pickOfficialVoiceLine(settings.activeFormId, ['switchIn', 'touchBody']);
+      showBubble({ title: line.title, zh: line.zh, jp: line.jp }, 6400);
+    }, 550);
+
+    return () => {
+      window.clearTimeout(greetingTimer);
+      ctrl.dispose();
+      controllerRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Load avatar whenever activeFormId or its selected coating changes
+  const activeCoatingId = settings.activeCoatingByForm[settings.activeFormId] ?? 'builtin';
+  const activeCoating = coatings.find((c) => c.id === activeCoatingId) ?? null;
+  const prevFormRef = useRef<FormId | null>(null);
+
+  useEffect(() => {
+    const ctrl = controllerRef.current;
+    if (!ctrl) return;
+    const isFormSwitch = prevFormRef.current !== null && prevFormRef.current !== settings.activeFormId;
+    prevFormRef.current = settings.activeFormId;
+
+    void ctrl.setAvatar(settings.activeFormId, activeCoating, true);
+
+    if (isFormSwitch) {
+      const eventKey = `switch_${settings.activeFormId}` as VoiceEventType;
+      const line = pickOfficialVoiceLine(settings.activeFormId, ['switchIn']);
+      audioEngine.playOfficialLine({
+        lineId: line.id,
+        formId: settings.activeFormId,
+        textZh: line.zh,
+        textJp: line.jp,
+        event: eventKey,
+        voices: voicesRef.current,
+      });
+      showBubble({ title: line.title, zh: line.zh, jp: line.jp }, 6400);
+      onGainBond(3);
+    }
+  }, [settings.activeFormId, activeCoatingId, activeCoating, onGainBond, showBubble]);
+
+  // Sync performance tier, physics, scale, and audio/TTS config
+  useEffect(() => {
+    controllerRef.current?.setPerformanceTier(settings.performanceTier);
+    controllerRef.current?.setPhysicsEnabled(settings.physicsEnabled);
+    controllerRef.current?.setModelScale(settings.modelScale);
+    audioEngine.setConfig(settings.soundEnabled, settings.soundVolume, {
+      ttsFallbackEnabled: settings.ttsFallbackEnabled,
+      voiceLanguage: settings.voiceLanguage,
+    });
+  }, [
+    settings.performanceTier,
+    settings.physicsEnabled,
+    settings.modelScale,
+    settings.soundEnabled,
+    settings.soundVolume,
+    settings.ttsFallbackEnabled,
+    settings.voiceLanguage,
+  ]);
+
+  // Sync perform & stroll actions
+  useEffect(() => {
+    const ctrl = controllerRef.current;
+    if (!ctrl) return;
+    if (settings.movementMode === 'stroll') {
+      ctrl.setAction('walk');
+      ctrl.setWalkDirection(webStrollDirRef.current);
+    } else if (isPerforming || isMusicRhythm) {
+      ctrl.setAction('perform');
+      ctrl.setWalkDirection(0);
+    } else {
+      ctrl.setAction('idle');
+      ctrl.setWalkDirection(0);
+    }
+  }, [settings.movementMode, isPerforming, isMusicRhythm]);
+
+  // Web-preview simulated taskbar stroll motion
+  useEffect(() => {
+    if (isElectron || settings.movementMode !== 'stroll') {
+      setWebStrollX(0);
+      return;
+    }
+    const id = window.setInterval(() => {
+      setWebStrollX((prev) => {
+        let next = prev + webStrollDirRef.current * 0.65;
+        if (next > 30) {
+          next = 30;
+          webStrollDirRef.current = -1;
+          controllerRef.current?.setWalkDirection(-1);
+        } else if (next < -30) {
+          next = -30;
+          webStrollDirRef.current = 1;
+          controllerRef.current?.setWalkDirection(1);
+        }
+        return next;
+      });
+    }, 32);
+    return () => window.clearInterval(id);
+  }, [isElectron, settings.movementMode]);
+
+  // Electron IPC events from Main Process (global shortcuts, tray menu, stroll turn, fullscreen auto-sleep, speak-official-line)
+  useEffect(() => {
+    if (!window.selenaAPI?.isElectron) return;
+    return window.selenaAPI.onMainEvent((ev) => {
+      if (ev.type === 'toggle-wheel') {
+        setWheelOpen((o) => !o);
+      } else if (ev.type === 'switch-form' && typeof ev.payload === 'string') {
+        onSelectForm(ev.payload as FormId);
+      } else if (ev.type === 'stroll-direction') {
+        const dir = (ev.payload as -1 | 0 | 1) ?? 0;
+        controllerRef.current?.setWalkDirection(dir);
+        if (dir === 0) {
+          controllerRef.current?.setAction('perform', 3200);
+        } else {
+          controllerRef.current?.setAction('walk');
+        }
+      } else if (ev.type === 'fullscreen-sleep') {
+        const sleep = Boolean(ev.payload);
+        setAsleepBanner(sleep);
+        controllerRef.current?.setAsleep(sleep);
+      } else if (ev.type === 'play-vmd' && typeof ev.payload === 'string') {
+        void controllerRef.current?.playVmd(ev.payload);
+      } else if (ev.type === 'stop-vmd') {
+        controllerRef.current?.stopVmd();
+      } else if (ev.type === 'trigger-action' && typeof ev.payload === 'string') {
+        controllerRef.current?.setAction(ev.payload as ActionState, 3600);
+      } else if (ev.type === 'speak-official-line' && ev.payload && typeof ev.payload === 'object') {
+        const line = ev.payload as OfficialVoiceLine;
+        if (line.formId !== activeFormIdRef.current) {
+          onSelectForm(line.formId);
+        }
+        speakOfficialLine(line);
+      } else if (ev.type === 'auto-imported-coating' && ev.payload && typeof ev.payload === 'object') {
+        const coating = ev.payload as CoatingAsset;
+        const fName = SELENA_FORMS[coating.formId]?.shortName ?? coating.formId;
+        controllerRef.current?.setAction('greet', 3600);
+        showBubble(
+          {
+            title: `自动换装 · ${fName}`,
+            zh: `已自动捕获并换上新 3D 礼装「${coating.name}」——不需要手动解压或拖拽哦，指挥官。`,
+          },
+          7200,
+        );
+      } else if (ev.type === 'reset-view') {
+        controllerRef.current?.resetCamera();
+      }
+    });
+  }, [onSelectForm, showBubble, speakOfficialLine]);
+
+  // Local keyboard shortcuts (Alt+1..4 for 4 primary forms; Alt+5 only when hidden forms revealed)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setWheelOpen(false);
+        setMusicOpen(false);
+        setPomodoroOpen(false);
+        setWardrobeOpen(false);
+        return;
+      }
+      if (e.altKey && e.shiftKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        setWheelOpen((o) => !o);
+      } else if (e.altKey && e.shiftKey && e.key.toLowerCase() === 'w') {
+        e.preventDefault();
+        onUpdateSettings({
+          movementMode: settings.movementMode === 'stationed' ? 'stroll' : 'stationed',
+        });
+      } else if (e.altKey && !e.shiftKey && ['1', '2', '3', '4', '5'].includes(e.key)) {
+        e.preventDefault();
+        const idx = Number(e.key) - 1;
+        const target = visibleForms[idx];
+        if (target) onSelectForm(target);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onSelectForm, onUpdateSettings, settings.movementMode, visibleForms]);
+
+  const openWardrobe = (initialTab: WardrobeTab = 'forms') => {
+    if (window.selenaAPI?.isElectron) {
+      window.selenaAPI.openWardrobeWindow(initialTab);
+    } else {
+      setWardrobeTab(initialTab);
+      setWardrobeOpen(true);
+    }
+  };
+
+  // Drag & Drop 3D model directly onto the pet stage!
+  const handleStageDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    const files = e.dataTransfer.files;
+    if (!files || files.length === 0) return;
+
+    try {
+      if (window.selenaAPI?.isElectron) {
+        const first = files[0] as File & { path?: string };
+        if (first.path) {
+          const imported = await window.selenaAPI.importModelFromPath(first.path, settings.activeFormId);
+          if (imported) {
+            onAddCoating(imported);
+            onSelectCoating(settings.activeFormId, imported.id);
+            showBubble({ title: '涂装更换', zh: `已换上新涂装「${imported.name}」，指挥觉得如何？` });
+          }
+          return;
+        }
+      }
+      const imported = await importWebModelFiles(Array.from(files), settings.activeFormId);
+      if (imported) {
+        onAddCoating(imported);
+        onSelectCoating(settings.activeFormId, imported.id);
+        showBubble({ title: '涂装更换', zh: `已换上新涂装「${imported.name}」，指挥觉得如何？` });
+      }
+    } catch (err) {
+      showBubble(err instanceof Error ? err.message : '拖入的模型格式不受支持哦');
+    }
+  };
+
+  const handlePlayVmd = async (vmd: VmdMotionAsset) => {
+    if (controllerRef.current?.hasPmxLoaded()) {
+      try {
+        await controllerRef.current.playVmd(vmd.url);
+        showBubble({ title: 'VMD 演绎', zh: `开始演绎动作「${vmd.name}」～` });
+      } catch (err) {
+        showBubble(err instanceof Error ? err.message : 'VMD 动作加载失败');
+      }
+    } else {
+      controllerRef.current?.setAction('perform', 4500);
+      showBubble({ title: '即兴演奏', zh: '当前为 2.5D 精绘立绘模式；导入官方 .pmx 后即可完整演绎 .vmd 3D 动作哦。' });
+    }
+  };
+
+  const enterUi = () => {
+    overUiRef.current = true;
+    syncElectronHitTest();
+  };
+  const leaveUi = () => {
+    overUiRef.current = false;
+    syncElectronHitTest();
+  };
+
+  const rootBgClass = isElectron
+    ? 'bg-transparent'
+    : checkerBackdrop
+      ? 'alpha-checkerboard'
+      : 'web-stage-backdrop';
+
+  return (
+    <div
+      className={`relative w-screen h-screen overflow-hidden ${rootBgClass}`}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={handleStageDrop}
+      onMouseLeave={() => {
+        if (isElectron && !wheelOpen && !musicOpen && !pomodoroOpen) {
+          setDockVisible(false);
+        }
+      }}
+    >
+      {/* Web Preview Header Bar (hidden in transparent Electron pet window) */}
+      {!isElectron && (
+        <header className="fixed top-3 left-3 right-3 z-30 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+          <div className="opera-glass pointer-events-auto rounded-2xl px-3.5 py-2 flex items-center gap-3">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4" style={{ color: activeForm.theme.primary }} />
+              <div>
+                <div className="font-serif text-xs font-semibold opera-glow-text leading-none">
+                  赛琳娜 · 回响（全形态桌宠预览舞台）
+                </div>
+                <div className="text-[10px] text-white/55 mt-0.5">
+                  {modelStatus.label || `${activeForm.fullName} · ${activeForm.instrumentName}`}
+                </div>
+              </div>
+            </div>
+            <span className="h-4 w-px bg-white/15 hidden sm:block" />
+            <div className="hidden md:flex items-center gap-1">
+              {visibleForms.map((fId) => {
+                const f = SELENA_FORMS[fId];
+                const active = fId === settings.activeFormId;
+                return (
+                  <button
+                    key={fId}
+                    type="button"
+                    onClick={() => onSelectForm(fId)}
+                    style={
+                      active
+                        ? {
+                            background: `${f.theme.glow}44`,
+                            borderColor: f.theme.primary,
+                            color: '#fff',
+                          }
+                        : undefined
+                    }
+                    className={`px-2.5 py-1 rounded-xl border text-[11px] font-medium transition ${
+                      active
+                        ? 'shadow-sm'
+                        : 'border-white/10 text-white/65 hover:text-white hover:bg-white/5'
+                    }`}
+                  >
+                    {f.shortName}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="opera-glass pointer-events-auto rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => openWardrobe('voices')}
+              title="打开官方全语音图鉴（236+ 原版语音）"
+              className="px-2.5 py-1 rounded-xl bg-white/5 hover:bg-white/15 text-white/85 flex items-center gap-1 transition"
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+              <span>官方语音库</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCheckerBackdrop((b) => !b)}
+              title="切换透明通道预览网格，模拟 Windows 无边框桌面效果"
+              className="px-2.5 py-1 rounded-xl bg-white/5 hover:bg-white/15 text-white/80 flex items-center gap-1 transition"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>{checkerBackdrop ? '歌剧舞台' : '透明网格'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openWardrobe('forms')}
+              className="px-2.5 py-1 rounded-xl text-white font-medium flex items-center gap-1 transition"
+              style={{
+                background: `linear-gradient(135deg, ${activeForm.theme.glow}, ${activeForm.theme.primary})`,
+              }}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>形态涂装馆</span>
+            </button>
+          </div>
+        </header>
+      )}
+
+      {/* Subtle Web Preview Taskbar Strip when Stroll Mode is enabled */}
+      {!isElectron && settings.movementMode === 'stroll' && (
+        <div className="fixed bottom-0 left-0 right-0 h-10 bg-black/50 border-t border-white/10 backdrop-blur-md z-10 flex items-center justify-center text-[11px] text-white/55 pointer-events-none">
+          Windows 任务栏巡游模拟区 · 赛琳娜正在沿桌面底部漫步
+        </div>
+      )}
+
+      {/* 3D WebGL Viewport Container */}
+      <div
+        className="absolute inset-0 transition-transform duration-75"
+        style={{
+          transform: !isElectron && settings.movementMode === 'stroll' ? `translateX(${webStrollX}vw)` : undefined,
+        }}
+      >
+        <div ref={stageRef} className="w-full h-full" />
+      </div>
+
+      {/* Official Voice Speech Bubble */}
+      {bubble && !asleepBanner && (
+        <div
+          onMouseEnter={enterUi}
+          onMouseLeave={leaveUi}
+          onClick={() => setBubble(null)}
+          className="animate-bubble-in opera-glass pointer-events-auto cursor-pointer fixed left-1/2 z-30 max-w-[348px] px-3.5 py-2.5 rounded-2xl flex items-start gap-2.5"
+          style={{
+            top: isElectron ? '14px' : '74px',
+          }}
+        >
+          <div
+            className="w-9 h-9 rounded-full overflow-hidden border shrink-0 mt-0.5 bg-black/40"
+            style={{ borderColor: `${activeForm.theme.primary}aa` }}
+          >
+            <img
+              src={`./sprites/thumb_${settings.activeFormId}.png`}
+              alt={activeForm.shortName}
+              className="w-full h-full object-cover object-top"
+              draggable={false}
+            />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2 mb-0.5">
+              <span
+                className="font-serif text-[11px] font-semibold tracking-wide truncate"
+                style={{ color: activeForm.theme.accent }}
+              >
+                {activeForm.fullName}
+              </span>
+              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-white/70 shrink-0">
+                {bubble.title}
+              </span>
+            </div>
+            <p className="text-xs leading-relaxed text-white/95">{bubble.zh}</p>
+            {settings.voiceLanguage === 'jp' && bubble.jp && (
+              <p className="text-[10px] leading-relaxed text-white/60 mt-1 pt-1 border-t border-white/10">
+                {bubble.jp}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Model Loading / Error Toast */}
+      {(modelStatus.loading || modelStatus.error) && (
+        <div className="fixed top-20 right-4 z-40 opera-glass rounded-xl px-3 py-2 text-xs max-w-[260px]">
+          {modelStatus.loading ? (
+            <span className="text-white/85">{modelStatus.label}</span>
+          ) : (
+            <span className="text-rose-200">{modelStatus.error}</span>
+          )}
+        </div>
+      )}
+
+      {/* Popover Panels: Music Rhythm & Pomodoro */}
+      <div className="fixed bottom-16 left-1/2 -translate-x-1/2 z-35 flex flex-wrap items-end justify-center gap-3 pointer-events-none px-2">
+        <MusicBar
+          open={musicOpen}
+          formId={settings.activeFormId}
+          onClose={() => setMusicOpen(false)}
+          onRhythmStateChange={setIsMusicRhythm}
+          onMouseEnterInteractive={enterUi}
+          onMouseLeaveInteractive={leaveUi}
+        />
+        <PomodoroPanel
+          open={pomodoroOpen}
+          formId={settings.activeFormId}
+          focusMinutes={settings.pomodoroFocusMin}
+          breakMinutes={settings.pomodoroBreakMin}
+          waterReminderMin={settings.waterReminderMin}
+          onUpdateConfig={(patch) => onUpdateSettings(patch)}
+          onPomodoroComplete={(phase) => {
+            const line = pickOfficialVoiceLine(
+              settings.activeFormId,
+              phase === 'focus' ? ['rest', 'system'] : ['switchIn', 'touchBody'],
+            );
+            speakOfficialLine(line, 'pomodoro_done', 'perform');
+            if (phase === 'focus') {
+              onGainBond(18, { pomodoro: true });
+            }
+          }}
+          onWaterReminder={() => {
+            const line = pickOfficialVoiceLine(settings.activeFormId, ['rest', 'idle']);
+            speakOfficialLine(line, 'reminder', 'greet');
+          }}
+          onClose={() => setPomodoroOpen(false)}
+          onMouseEnterInteractive={enterUi}
+          onMouseLeaveInteractive={leaveUi}
+        />
+      </div>
+
+      {/* Compact Hover Opera Dock */}
+      <div
+        onMouseEnter={enterUi}
+        onMouseLeave={leaveUi}
+        className={`fixed bottom-3 left-1/2 -translate-x-1/2 z-30 transition-all duration-300 ${
+          dockVisible || musicOpen || pomodoroOpen || wheelOpen
+            ? 'opacity-100 translate-y-0 pointer-events-auto'
+            : 'opacity-0 translate-y-2 pointer-events-none'
+        }`}
+      >
+        <div className="opera-glass rounded-full px-2.5 py-1.5 flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setWheelOpen((o) => !o)}
+            title="形态切换轮盘 (Alt+Shift+S / 双击角色)"
+            className="px-2.5 py-1.5 rounded-full text-xs font-medium text-white flex items-center gap-1.5 transition hover:brightness-110"
+            style={{
+              background: `linear-gradient(135deg, ${activeForm.theme.glow}, ${activeForm.theme.primary})`,
+            }}
+          >
+            <Orbit className="w-3.5 h-3.5" />
+            <span>{activeForm.shortName}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const next = !isPerforming;
+              setIsPerforming(next);
+              if (next) {
+                const line = pickOfficialVoiceLine(settings.activeFormId, ['instrument']);
+                speakOfficialLine(line, 'touch_instrument', 'perform');
+                onGainBond(3);
+              }
+            }}
+            title="专属乐器演奏姿态"
+            className={`p-2 rounded-full transition ${
+              isPerforming || isMusicRhythm
+                ? 'bg-white/20 text-white'
+                : 'text-white/75 hover:bg-white/10 hover:text-white'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateSettings({
+                movementMode: settings.movementMode === 'stationed' ? 'stroll' : 'stationed',
+              })
+            }
+            title={settings.movementMode === 'stroll' ? '切回桌面优雅驻留' : '开启任务栏漫步巡游 (Alt+Shift+W)'}
+            className={`p-2 rounded-full transition ${
+              settings.movementMode === 'stroll'
+                ? 'bg-white/20 text-white'
+                : 'text-white/75 hover:bg-white/10 hover:text-white'
+            }`}
+          >
+            <Footprints className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMusicOpen((o) => !o)}
+            title="音乐律动模式"
+            className={`p-2 rounded-full transition ${
+              musicOpen || isMusicRhythm
+                ? 'bg-white/20 text-white'
+                : 'text-white/75 hover:bg-white/10 hover:text-white'
+            }`}
+          >
+            <Music className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setPomodoroOpen((o) => !o)}
+            title="乐章番茄钟与喝水提醒"
+            className={`p-2 rounded-full transition ${
+              pomodoroOpen
+                ? 'bg-white/20 text-white'
+                : 'text-white/75 hover:bg-white/10 hover:text-white'
+            }`}
+          >
+            <Timer className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openWardrobe('voices')}
+            title="打开官方全语音图鉴"
+            className="p-2 rounded-full text-white/75 hover:bg-white/10 hover:text-white transition"
+          >
+            <Volume2 className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openWardrobe('forms')}
+            title="打开独立形态涂装馆（导入 PMX / VRM / 诗笺 / 隐藏形态）"
+            className="p-2 rounded-full text-white/75 hover:bg-white/10 hover:text-white transition"
+          >
+            <Layers className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => controllerRef.current?.resetCamera()}
+            title="回正视角"
+            className="p-2 rounded-full text-white/60 hover:bg-white/10 hover:text-white transition"
+          >
+            <Compass className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Web preview interaction hint */}
+      {!isElectron && (
+        <div className="fixed bottom-3 right-4 z-20 hidden lg:block text-[11px] text-white/45 pointer-events-none">
+          点击摸头/身体/乐器触发官方语音 · 双击呼出轮盘 · 滚轮缩放 · 拖入 .zip/.pmx/.vrm 即换装
+        </div>
+      )}
+
+      {/* Radial Form Switcher Wheel (4 visible primary forms by default; Siren hidden unless enabled) */}
+      <RadialWheel
+        open={wheelOpen}
+        activeFormId={settings.activeFormId}
+        visibleForms={visibleForms}
+        onSelectForm={onSelectForm}
+        onClose={() => setWheelOpen(false)}
+        onOpenWardrobe={() => openWardrobe('forms')}
+        onMouseEnterInteractive={enterUi}
+        onMouseLeaveInteractive={leaveUi}
+      />
+
+      {/* Web-mode Wardrobe Modal */}
+      {!isElectron && wardrobeOpen && (
+        <WardrobeWindow
+          initialTab={wardrobeTab}
+          settings={settings}
+          bond={bond}
+          coatings={coatings}
+          vmds={vmds}
+          voices={voices}
+          hasPmxLoaded={controllerRef.current?.hasPmxLoaded() ?? false}
+          onSelectForm={onSelectForm}
+          onSelectCoating={onSelectCoating}
+          onAddCoating={onAddCoating}
+          onDeleteCoating={onDeleteCoating}
+          onAddVmd={onAddVmd}
+          onDeleteVmd={onDeleteVmd}
+          onPlayVmd={handlePlayVmd}
+          onStopVmd={() => controllerRef.current?.stopVmd()}
+          onTriggerAction={(action) => {
+            setWardrobeOpen(false);
+            controllerRef.current?.setAction(action, action === 'idle' ? undefined : 4200);
+          }}
+          onSpeakOfficialLine={(line) => {
+            if (line.formId !== settings.activeFormId) {
+              onSelectForm(line.formId);
+            }
+            speakOfficialLine(line);
+          }}
+          onAddVoice={onAddVoice}
+          onAddVoicesBatch={onAddVoicesBatch}
+          onDeleteVoice={onDeleteVoice}
+          onUpdateSettings={onUpdateSettings}
+          onResetView={() => controllerRef.current?.resetCamera()}
+          onClose={() => setWardrobeOpen(false)}
+        />
+      )}
+    </div>
+  );
+};

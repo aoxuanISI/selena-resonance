@@ -1,0 +1,130 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --selena-primary: #7dd3fc;
+  --selena-accent: #e0f2fe;
+  --selena-glow: #38bdf8;
+  --selena-secondary: #a5b4fc;
+  --selena-surface: rgba(12, 22, 40, 0.84);
+  --selena-border: rgba(125, 211, 252, 0.45);
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: #f8fafc;
+  font-family: 'Noto Sans SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.opera-glass {
+  background: var(--selena-surface);
+  border: 1px solid var(--selena-border);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow:
+    0 12px 36px rgba(0, 0, 0, 0.45),
+    0 0 24px color-mix(in srgb, var(--selena-glow) 22%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.opera-pill {
+  background: rgba(10, 12, 22, 0.72);
+  border: 1px solid color-mix(in srgb, var(--selena-primary) 35%, transparent);
+  backdrop-filter: blur(12px);
+  transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.opera-pill:hover {
+  border-color: var(--selena-primary);
+  box-shadow: 0 0 16px color-mix(in srgb, var(--selena-glow) 36%, transparent);
+}
+
+.opera-glow-text {
+  color: var(--selena-accent);
+  text-shadow: 0 0 14px color-mix(in srgb, var(--selena-glow) 60%, transparent);
+}
+
+.opera-staff-bg {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 6px,
+    color-mix(in srgb, var(--selena-primary) 12%, transparent) 6px,
+    color-mix(in srgb, var(--selena-primary) 12%, transparent) 7px
+  );
+}
+
+.web-stage-backdrop {
+  background:
+    radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--selena-glow) 24%, transparent) 0%, transparent 56%),
+    radial-gradient(circle at 18% 82%, color-mix(in srgb, var(--selena-secondary) 16%, transparent) 0%, transparent 45%),
+    linear-gradient(180deg, #070812 0%, #0d1020 55%, #070810 100%);
+}
+
+.alpha-checkerboard {
+  background-color: #141724;
+  background-image:
+    linear-gradient(45deg, rgba(255, 255, 255, 0.05) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(255, 255, 255, 0.05) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(255, 255, 255, 0.05) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(255, 255, 255, 0.05) 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+}
+
+/* Refined thin opera scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--selena-primary) 45%, transparent);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--selena-primary);
+}
+
+@keyframes bubbleEnter {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.animate-bubble-in {
+  animation: bubbleEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes wheelBloom {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.76) rotate(-14deg);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1) rotate(0deg);
+  }
+}
+
+.animate-wheel-bloom {
+  animation: wheelBloom 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
