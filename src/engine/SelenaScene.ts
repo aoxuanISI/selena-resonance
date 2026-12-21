@@ -185,17 +185,39 @@ export class SelenaSceneController {
     } catch (err) {
       if (nonce !== this.loadNonce) return;
       const msg = err instanceof Error ? err.message : '模型加载失败，已自动回退到 2D 精绘立绘';
-      const fallback = await loadAvatarHandle(formId, null, false);
-      if (this.avatar) {
-        this.avatarAnchor.remove(this.avatar.root);
-        this.avatar.dispose();
+      if (coating && coating.id !== 'builtin') {
+        try {
+          const fallback = await loadAvatarHandle(formId, null, false);
+          if (nonce !== this.loadNonce) {
+            fallback.dispose();
+            return;
+          }
+          if (this.avatar) {
+            this.avatarAnchor.remove(this.avatar.root);
+            this.avatar.dispose();
+          }
+          this.avatar = fallback;
+          this.avatarAnchor.add(fallback.root);
+          this.callbacks.onModelStatusChange?.({
+            loading: false,
+            error: msg,
+            label: `${form.shortName} · 2D 精绘立绘`,
+          });
+          return;
+        } catch (fallbackErr) {
+          const fMsg = fallbackErr instanceof Error ? fallbackErr.message : msg;
+          this.callbacks.onModelStatusChange?.({
+            loading: false,
+            error: fMsg,
+            label: `${form.shortName} · 立绘加载失败`,
+          });
+          return;
+        }
       }
-      this.avatar = fallback;
-      this.avatarAnchor.add(fallback.root);
       this.callbacks.onModelStatusChange?.({
         loading: false,
         error: msg,
-        label: `${form.shortName} · 2D 精绘立绘`,
+        label: `${form.shortName} · 立绘加载失败`,
       });
     }
   }
@@ -267,6 +289,8 @@ export class SelenaSceneController {
   public resetCamera() {
     this.targetYaw = 0;
     this.targetPitch = 0.06;
+    this.modelScale = 1.0;
+    this.callbacks.onScaleChange?.(1.0);
   }
 
   public hasPmxLoaded(): boolean {
@@ -440,13 +464,13 @@ export class SelenaSceneController {
       this.avatarAnchor.scale.setScalar(this.modelScale * arrivalScale);
       this.avatarAnchor.rotation.y = this.modelYaw + arrivalSpin;
 
-      const camDist = 3.85;
+      const camDist = 4.18;
       this.camera.position.set(
         0,
-        1.08 + Math.sin(this.cameraPitch) * 1.1,
+        1.1 + Math.sin(this.cameraPitch) * 1.1,
         Math.cos(this.cameraPitch) * camDist,
       );
-      this.camera.lookAt(0, 0.98, 0);
+      this.camera.lookAt(0, 1.02, 0);
 
       const spectrum = audioEngine.getSpectrum();
       const blinkPhase = (this.elapsed % 4.4) / 4.4;

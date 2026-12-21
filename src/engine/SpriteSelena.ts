@@ -66,34 +66,37 @@ const HALF_BODY_FORMS = new Set<FormId>([
 
 const FLOATING_FORMS = new Set<FormId>(['siren', 'draco_queen']);
 
-/** Exact face UV centers & eye bands measured from each built-in WebP illustration (v=1 top, v=0 bottom) */
+/** Exact face UV centers & tight eye bands verified visually across all 17 built-in WebP illustrations (v=1 top, v=0 bottom) */
 const FORM_FACE_ANCHORS: Record<
   FormId,
   { u: number; v: number; cheekSpan: number; eyeMinV: number; eyeMaxV: number } | null
 > = {
-  tempest: { u: 0.484, v: 0.858, cheekSpan: 0.044, eyeMinV: 0.865, eyeMaxV: 0.918 },
-  capriccio: { u: 0.415, v: 0.872, cheekSpan: 0.046, eyeMinV: 0.865, eyeMaxV: 0.922 },
-  pianissimo: { u: 0.635, v: 0.865, cheekSpan: 0.044, eyeMinV: 0.862, eyeMaxV: 0.916 },
-  opera: { u: 0.568, v: 0.856, cheekSpan: 0.044, eyeMinV: 0.858, eyeMaxV: 0.912 },
+  tempest: { u: 0.484, v: 0.858, cheekSpan: 0.04, eyeMinV: 0.869, eyeMaxV: 0.905 },
+  capriccio: { u: 0.415, v: 0.876, cheekSpan: 0.036, eyeMinV: 0.876, eyeMaxV: 0.914 },
+  pianissimo: { u: 0.635, v: 0.865, cheekSpan: 0.04, eyeMinV: 0.865, eyeMaxV: 0.904 },
+  opera: { u: 0.568, v: 0.856, cheekSpan: 0.04, eyeMinV: 0.867, eyeMaxV: 0.908 },
   siren: null,
-  melusine_lancer_1: { u: 0.537, v: 0.889, cheekSpan: 0.044, eyeMinV: 0.874, eyeMaxV: 0.934 },
-  melusine_lancer_2: { u: 0.550, v: 0.876, cheekSpan: 0.044, eyeMinV: 0.861, eyeMaxV: 0.921 },
-  melusine_lancer_3: { u: 0.516, v: 0.656, cheekSpan: 0.036, eyeMinV: 0.641, eyeMaxV: 0.701 },
-  melusine_lancer_red: { u: 0.517, v: 0.657, cheekSpan: 0.036, eyeMinV: 0.642, eyeMaxV: 0.702 },
-  melusine_ruler_1: { u: 0.483, v: 0.788, cheekSpan: 0.055, eyeMinV: 0.740, eyeMaxV: 0.899 },
-  melusine_ruler_2: { u: 0.434, v: 0.684, cheekSpan: 0.055, eyeMinV: 0.641, eyeMaxV: 0.783 },
-  melusine_ruler_3: { u: 0.512, v: 0.632, cheekSpan: 0.055, eyeMinV: 0.592, eyeMaxV: 0.725 },
-  draco_beast_1: { u: 0.647, v: 0.817, cheekSpan: 0.055, eyeMinV: 0.772, eyeMaxV: 0.921 },
-  draco_beast_2: { u: 0.646, v: 0.729, cheekSpan: 0.055, eyeMinV: 0.689, eyeMaxV: 0.823 },
-  draco_beast_3: { u: 0.583, v: 0.645, cheekSpan: 0.055, eyeMinV: 0.605, eyeMaxV: 0.738 },
-  draco_alterego: { u: 0.669, v: 0.808, cheekSpan: 0.055, eyeMinV: 0.765, eyeMaxV: 0.909 },
+  melusine_lancer_1: { u: 0.537, v: 0.879, cheekSpan: 0.036, eyeMinV: 0.892, eyeMaxV: 0.928 },
+  melusine_lancer_2: { u: 0.55, v: 0.873, cheekSpan: 0.034, eyeMinV: 0.879, eyeMaxV: 0.915 },
+  melusine_lancer_3: { u: 0.516, v: 0.648, cheekSpan: 0.026, eyeMinV: 0.658, eyeMaxV: 0.692 },
+  melusine_lancer_red: { u: 0.517, v: 0.649, cheekSpan: 0.026, eyeMinV: 0.659, eyeMaxV: 0.693 },
+  melusine_ruler_1: { u: 0.49, v: 0.76, cheekSpan: 0.044, eyeMinV: 0.77, eyeMaxV: 0.833 },
+  melusine_ruler_2: { u: 0.412, v: 0.618, cheekSpan: 0.038, eyeMinV: 0.635, eyeMaxV: 0.69 },
+  melusine_ruler_3: { u: 0.494, v: 0.58, cheekSpan: 0.036, eyeMinV: 0.598, eyeMaxV: 0.652 },
+  draco_beast_1: { u: 0.655, v: 0.668, cheekSpan: 0.038, eyeMinV: 0.685, eyeMaxV: 0.741 },
+  draco_beast_2: { u: 0.618, v: 0.6, cheekSpan: 0.036, eyeMinV: 0.613, eyeMaxV: 0.665 },
+  draco_beast_3: { u: 0.58, v: 0.628, cheekSpan: 0.038, eyeMinV: 0.641, eyeMaxV: 0.684 },
+  draco_alterego: { u: 0.652, v: 0.668, cheekSpan: 0.038, eyeMinV: 0.685, eyeMaxV: 0.75 },
   draco_queen: null,
 };
 
 function loadImageElement(url: string): Promise<HTMLImageElement> {
   return new Promise<HTMLImageElement>((resolve, reject) => {
     const image = new Image();
-    image.crossOrigin = 'anonymous';
+    // Avoid CORS taint/errors on local file://, selena-asset://, blob:, data:, or relative bundled paths in Electron .asar
+    if (/^https?:\/\//i.test(url)) {
+      image.crossOrigin = 'anonymous';
+    }
     image.onload = () => resolve(image);
     image.onerror = () => reject(new Error(`立绘素材加载失败：${url}`));
     image.src = url;
@@ -186,9 +189,9 @@ export async function createSpriteSelena(formId: FormId, customImageUrl?: string
   const isHalfBody = !customImageUrl && HALF_BODY_FORMS.has(formId);
   const isFloating = !customImageUrl && FLOATING_FORMS.has(formId);
 
-  // Clamp wide winged/half-body sprites so wings/swords never clip outside the 420x540 camera frustum (max visible width ~1.83)
+  // Clamp wide winged/half-body sprites cleanly inside the camera frustum with generous headroom
   const maxPlaneWidth = isHalfBody ? 1.72 : 1.76;
-  const maxPlaneHeight = isHalfBody ? 1.76 : 1.98;
+  const maxPlaneHeight = isHalfBody ? 1.72 : 1.94;
   const baseHeight = Math.min(maxPlaneHeight, maxPlaneWidth / Math.max(0.35, aspect));
   const planeWidth = baseHeight * aspect;
   const baseYOffset = isHalfBody
@@ -206,13 +209,14 @@ export async function createSpriteSelena(formId: FormId, customImageUrl?: string
   const faceAnchor = customImageUrl ? null : FORM_FACE_ANCHORS[formId];
   const eyeBand = faceAnchor
     ? new THREE.Vector2(faceAnchor.eyeMinV, faceAnchor.eyeMaxV)
-    : new THREE.Vector2(0.86, 0.92);
+    : new THREE.Vector2(0.86, 0.91);
 
-  // Single-pass dual-texture expression crossfade + eye-blink band + soft concert rim sheen
+  // Single-pass dual-texture expression crossfade + tight eye-blink band + alpha-masked sheen
+  // Note: depthWrite: false avoids rectangular depth cutouts on soft feathered edges & smoke; colorspace_fragment without ACES keeps crisp anime eye contrast!
   const frontMat = new THREE.ShaderMaterial({
     transparent: true,
     side: THREE.DoubleSide,
-    depthWrite: true,
+    depthWrite: false,
     uniforms: {
       uIdleMap: { value: texture },
       uHappyMap: { value: happyTexture ?? texture },
@@ -245,26 +249,26 @@ export async function createSpriteSelena(formId: FormId, customImageUrl?: string
         vec4 idleCol = texture2D(uIdleMap, vUv);
         vec4 happyCol = texture2D(uHappyMap, vUv);
 
-        // Smooth eye-only band mask for periodic natural blinking without flashing blush
-        float eyeMask = smoothstep(uEyeBand.x - 0.014, uEyeBand.x + 0.008, vUv.y) *
-                        (1.0 - smoothstep(uEyeBand.y - 0.008, uEyeBand.y + 0.014, vUv.y));
+        // Smooth narrow eye-band mask for natural blinking without flashing blush or mouth
+        float eyeMask = smoothstep(uEyeBand.x - 0.01, uEyeBand.x + 0.006, vUv.y) *
+                        (1.0 - smoothstep(uEyeBand.y - 0.006, uEyeBand.y + 0.01, vUv.y));
         float blend = clamp(max(uHappyMix, uBlinkMix * eyeMask), 0.0, 1.0);
         vec4 col = mix(idleCol, happyCol, blend);
 
-        if (col.a < 0.04) discard;
+        if (col.a < 0.02) discard;
 
-        // Subtle diagonal stage-light sheen during musical performances
+        // Subtle diagonal stage-light sheen masked by alpha so feathered edges never glow like a rectangle
         float sweep = exp(-pow((vUv.x * 0.7 + vUv.y * 0.5 - fract(uTime * 0.24) * 1.6 + 0.25) * 6.0, 2.0));
-        col.rgb += uSheenColor * sweep * uSheenAmount * 0.22;
+        col.rgb += uSheenColor * sweep * uSheenAmount * 0.16 * col.a;
 
         gl_FragColor = col;
-        #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
     `,
   });
 
   const frontMesh = new THREE.Mesh(geometry, frontMat);
+  frontMesh.renderOrder = 2;
   frontMesh.userData.isSpriteStandee = true;
 
   // Soft tinted rim-aura glow silhouette slightly behind the standee
@@ -272,14 +276,15 @@ export async function createSpriteSelena(formId: FormId, customImageUrl?: string
     map: texture,
     color: form.theme.particleHex,
     transparent: true,
-    opacity: 0.24,
+    opacity: 0.2,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
   const auraMesh = new THREE.Mesh(geometry, auraMat);
+  auraMesh.renderOrder = 1;
   auraMesh.position.set(0, 0, -0.045);
-  auraMesh.scale.set(1.035, 1.02, 1);
+  auraMesh.scale.set(1.032, 1.018, 1);
 
   // Subtle supplementary cheek-blush halo (kept gentler when pixel-aligned happy sprite already has rosy cheeks)
   const blushGroup = new THREE.Group();
@@ -380,6 +385,7 @@ export async function createSpriteSelena(formId: FormId, customImageUrl?: string
     }),
   );
   outerRing.rotation.x = -Math.PI / 2;
+  outerRing.renderOrder = -1;
   stageRingGroup.add(outerRing);
 
   const innerRing = new THREE.Mesh(
@@ -394,6 +400,7 @@ export async function createSpriteSelena(formId: FormId, customImageUrl?: string
   );
   innerRing.rotation.x = -Math.PI / 2;
   innerRing.position.y = 0.004;
+  innerRing.renderOrder = -1;
   stageRingGroup.add(innerRing);
 
   const root = new THREE.Group();

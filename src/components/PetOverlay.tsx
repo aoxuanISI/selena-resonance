@@ -696,16 +696,17 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
         <div ref={stageRef} className="w-full h-full" />
       </div>
 
-      {/* Official Voice Speech Bubble */}
+      {/* Official Voice Speech Bubble (kept clear of character face & expressions) */}
       {bubble && !asleepBanner && (
         <div
           onMouseEnter={enterUi}
           onMouseLeave={leaveUi}
           onClick={() => setBubble(null)}
-          className="animate-bubble-in opera-glass pointer-events-auto cursor-pointer fixed left-1/2 z-30 max-w-[348px] px-3.5 py-2.5 rounded-2xl flex items-start gap-2.5"
-          style={{
-            top: isElectron ? '14px' : '78px',
-          }}
+          className={
+            isElectron
+              ? 'animate-bubble-in opera-glass pointer-events-auto cursor-pointer fixed bottom-[62px] left-1/2 z-30 w-[min(368px,94vw)] px-3 py-2 rounded-2xl flex items-start gap-2'
+              : 'animate-bubble-side opera-glass pointer-events-auto cursor-pointer fixed bottom-20 left-1/2 -translate-x-1/2 md:translate-x-0 md:left-auto md:bottom-auto md:top-24 md:right-5 z-30 w-[min(320px,90vw)] px-3.5 py-2.5 rounded-2xl flex items-start gap-2.5'
+          }
         >
           <div
             className="w-9 h-9 rounded-full overflow-hidden border shrink-0 mt-0.5 bg-black/40"
@@ -724,15 +725,15 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
                 className="font-serif text-[11px] font-semibold tracking-wide truncate"
                 style={{ color: activeForm.theme.accent }}
               >
-                {activeForm.fullName}
+                {activeChar.shortName} · {activeForm.shortName}
               </span>
               <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-white/70 shrink-0">
                 {bubble.title}
               </span>
             </div>
-            <p className="text-xs leading-relaxed text-white/95">{bubble.zh}</p>
+            <p className="text-xs leading-relaxed text-white/95 line-clamp-4">{bubble.zh}</p>
             {settings.voiceLanguage === 'jp' && bubble.jp && (
-              <p className="text-[10px] leading-relaxed text-white/60 mt-1 pt-1 border-t border-white/10">
+              <p className="text-[10px] leading-relaxed text-white/60 mt-1 pt-1 border-t border-white/10 line-clamp-2">
                 {bubble.jp}
               </p>
             )}
@@ -742,7 +743,17 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
 
       {/* Model Loading / Error Toast */}
       {(modelStatus.loading || modelStatus.error) && (
-        <div className="fixed top-20 right-4 z-40 opera-glass rounded-xl px-3 py-2 text-xs max-w-[260px]">
+        <div
+          onClick={() => {
+            if (modelStatus.error) {
+              setModelStatus((prev) => ({ ...prev, error: null }));
+            }
+          }}
+          className={`fixed top-16 right-4 z-40 opera-glass rounded-xl px-3 py-1.5 text-xs max-w-[260px] truncate whitespace-nowrap ${
+            modelStatus.error ? 'cursor-pointer pointer-events-auto' : 'pointer-events-none'
+          }`}
+          title={modelStatus.error ?? modelStatus.label}
+        >
           {modelStatus.loading ? (
             <span className="text-white/85">{modelStatus.label}</span>
           ) : (
@@ -905,10 +916,10 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
         </div>
       </div>
 
-      {/* Web preview interaction hint */}
+      {/* Web preview interaction hint (shown cleanly on wide viewports clear of dock) */}
       {!isElectron && (
-        <div className="fixed bottom-3 right-4 z-20 hidden lg:block text-[11px] text-white/45 pointer-events-none">
-          点击摸头/身体/武器触发官方语音 · 双击呼出三层轮盘 · Alt+Q 切角色 · 拖入 .zip/.pmx/.vrm 即换装
+        <div className="fixed bottom-4 right-4 z-20 hidden 2xl:block text-[11px] text-white/45 pointer-events-none">
+          摸头/武器触发语音 · 双击三层轮盘 · Alt+Q 切角色 · 拖入模型换装
         </div>
       )}
 
