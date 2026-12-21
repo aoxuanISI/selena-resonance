@@ -25,6 +25,8 @@ export type OfficialVoiceTrigger =
 
 export interface OfficialVoiceLine {
   id: string;
+  /** Optional shared raw entry ID so multi-ascension FGO voice banks count accurately once */
+  sourceId?: string;
   formId: FormId;
   title: string;
   category: OfficialVoiceCategory;
@@ -69,6 +71,7 @@ function bindFgoBank(formId: FormId, bankKey: keyof typeof FGO_VOICE_BANKS): Off
   return entries.map((e) => ({
     ...e,
     id: `${formId}-${e.id}`,
+    sourceId: `fgo:${bankKey}:${e.id}`,
     formId,
   }));
 }

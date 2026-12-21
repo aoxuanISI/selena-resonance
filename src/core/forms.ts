@@ -409,7 +409,7 @@ export const ALL_FORMS: Record<FormId, FormDefinition> = {
     shortcutHint: 'Alt+1',
     description: '身着苍银与青色光脉铠甲的妖精骑士兰斯洛特。外表冷峻克制，但面对认可的御主却极其忠诚粘人。',
     aplayboxSearchQuery: '梅柳齐娜 妖精骑士兰斯洛特',
-    aplayboxHint: '内置全套 2.5D 高精动态立绘；若下载粉丝 MMD .zip/.pmx 模型（文件名含梅柳齐娜/妖兰），可自动捕获换装。',
+    aplayboxHint: '内置全套 2D 精绘立绘；若下载粉丝 MMD .zip/.pmx 模型（文件名含梅柳齐娜/妖兰），可自动捕获换装。',
     aplayboxOfficialPage: FGO_MMD_COMMUNITY_GUIDE,
     theme: {
       primary: '#38BDF8',
@@ -462,7 +462,7 @@ export const ALL_FORMS: Record<FormId, FormDefinition> = {
     shortcutHint: 'Alt+2',
     description: '换上精致蓝白蕾丝骑士礼裙的梅柳齐娜。比第一再临更加坦率温柔，会自然地向御主撒娇。',
     aplayboxSearchQuery: '梅柳齐娜 二破',
-    aplayboxHint: '内置全套 2.5D 高精动态立绘，支持下载目录自动捕获梅柳齐娜 3D 模型。',
+    aplayboxHint: '内置全套 2D 精绘立绘，支持下载目录自动捕获梅柳齐娜 3D 模型。',
     aplayboxOfficialPage: FGO_MMD_COMMUNITY_GUIDE,
     theme: {
       primary: '#60A5FA',
@@ -515,7 +515,7 @@ export const ALL_FORMS: Record<FormId, FormDefinition> = {
     shortcutHint: 'Alt+3',
     description: '解放白龙阿尔比恩遗骸之力的第三再临姿态。巨型苍蓝光翼划破长空，以压倒性的威光守护御主。',
     aplayboxSearchQuery: '梅柳齐娜 三破 阿尔比恩',
-    aplayboxHint: '内置全套 2.5D 高精动态立绘，支持下载目录自动捕获梅柳齐娜 3D 模型。',
+    aplayboxHint: '内置全套 2D 精绘立绘，支持下载目录自动捕获梅柳齐娜 3D 模型。',
     aplayboxOfficialPage: FGO_MMD_COMMUNITY_GUIDE,
     theme: {
       primary: '#22D3EE',
@@ -568,7 +568,7 @@ export const ALL_FORMS: Record<FormId, FormDefinition> = {
     shortcutHint: 'Alt+4',
     description: '灵基热量飙升至极限的「赤热偏位」灵衣形态。苍蓝龙翼染作炽烈猩红，气场凌厉夺目。',
     aplayboxSearchQuery: '梅柳齐娜 赤热偏位',
-    aplayboxHint: '内置赤热偏位 2.5D 高精动态立绘，支持 3D 涂装扩展。',
+    aplayboxHint: '内置赤热偏位 2D 精绘立绘，支持 3D 涂装扩展。',
     aplayboxOfficialPage: FGO_MMD_COMMUNITY_GUIDE,
     theme: {
       primary: '#F43F5E',

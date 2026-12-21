@@ -172,10 +172,15 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
     [coatings, selectedFormId],
   );
 
-  const totalOfficialLines = useMemo(
-    () => Object.values(OFFICIAL_VOICE_LINES).reduce((acc, list) => acc + list.length, 0),
-    [],
-  );
+  const totalOfficialLines = useMemo(() => {
+    const uniqueIds = new Set<string>();
+    for (const list of Object.values(OFFICIAL_VOICE_LINES)) {
+      for (const line of list) {
+        uniqueIds.add(line.sourceId ?? line.id);
+      }
+    }
+    return uniqueIds.size;
+  }, []);
 
   const voiceCharForms = useMemo(() => {
     const cDef = CHARACTERS[voiceCharacterId];
@@ -491,7 +496,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
             </div>
             <div>
               <h1 className="font-serif text-base font-semibold tracking-wide opera-glow-text">
-                星穹回响 v2.0 · 形态涂装馆
+                星穹回响 v2.1 · 形态涂装馆
               </h1>
               <p className="text-[11px] text-white/60">
                 赛琳娜 · 妖精骑士兰斯洛特 · 德拉科 — 17 套立绘/3D涂装、{totalOfficialLines} 条中/日官方语音与羁绊典藏
@@ -889,7 +894,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                           className="p-3 rounded-xl border border-white/10 bg-white/[0.03] text-left flex items-center justify-between hover:border-white/30 transition"
                         >
                           <div>
-                            <div className="text-xs font-medium text-white">内置 2D 精绘立绘（2.5D 微动效）</div>
+                            <div className="text-xs font-medium text-white">内置纯 2D 精绘立绘（零透视畸变 · 呼吸眨眼）</div>
                             <div className="text-[10px] text-white/50 mt-0.5">
                               呼吸 / 眨眼 / 摸头表情差分 · 拖入 3D 包自动切真 3D
                             </div>

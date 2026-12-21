@@ -362,7 +362,7 @@ function rebuildTrayMenu() {
   }
 
   const menu = Menu.buildFromTemplate([
-    { label: '星穹回响 v2.0 · 赛琳娜 / 妖兰 / 德拉科', enabled: false },
+    { label: '星穹回响 v2.1 · 赛琳娜 / 妖兰 / 德拉科', enabled: false },
     { type: 'separator' },
     {
       label: '切换角色与形态',
@@ -788,7 +788,7 @@ app.whenReady().then(() => {
   createPetWindow();
 
   tray = new Tray(createTrayIcon());
-  tray.setToolTip('星穹回响 v2.0 · 赛琳娜 / 妖兰 / 德拉科 (3D 桌宠)');
+  tray.setToolTip('星穹回响 v2.1 · 赛琳娜 / 妖兰 / 德拉科 (2D/3D 桌宠)');
   tray.on('double-click', () => {
     petWindow?.show();
     sendToWindow(petWindow, 'toggle-wheel');

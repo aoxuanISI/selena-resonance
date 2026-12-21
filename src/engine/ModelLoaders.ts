@@ -5,14 +5,9 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { TGALoader } from 'three/examples/jsm/loaders/TGALoader.js';
 import { VRM, VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { ActionState, CoatingAsset, FormId } from '../core/types';
-import {
-  createSpriteSelena,
-  SpriteSelenaRig,
-  updateSpriteSelena,
-} from './SpriteSelena';
 
 export interface LoadedAvatarHandle {
-  kind: 'sprite2d' | 'procedural' | 'pmx' | 'vrm' | 'glb';
+  kind: 'pmx' | 'vrm' | 'glb';
   root: THREE.Group;
   modelRoot: THREE.Object3D;
   /** Optional PMX SkinnedMesh for VMD playback */
@@ -21,7 +16,6 @@ export interface LoadedAvatarHandle {
   mmdLoader?: MMDLoader;
   vrm?: VRM;
   gltfMixer?: THREE.AnimationMixer;
-  spriteRig?: SpriteSelenaRig;
   pmxHeadBone?: THREE.Bone;
   pmxBlinkMorphIndex?: number;
   pmxHappyMorphIndex?: number;
@@ -134,13 +128,12 @@ function createResilientLoadingManager(resourceMap?: Record<string, string>): TH
 }
 
 export async function loadAvatarHandle(
-  formId: FormId,
+  _formId: FormId,
   coating: CoatingAsset | null,
   physicsEnabled: boolean,
 ): Promise<LoadedAvatarHandle> {
   if (!coating || coating.format === 'sprite2d' || coating.format === 'procedural' || coating.id === 'builtin') {
-    const customUrl = coating && coating.id !== 'builtin' && coating.format === 'sprite2d' ? coating.modelUrl : undefined;
-    return createSpriteHandle(formId, customUrl);
+    throw new Error('2D 立绘由独立纯 2D 渲染层托管，不会进入 Three.js 3D 管线');
   }
 
   if (coating.format === 'pmx') {
@@ -150,26 +143,6 @@ export async function loadAvatarHandle(
     return loadVrmHandle(coating);
   }
   return loadGlbHandle(coating);
-}
-
-async function createSpriteHandle(formId: FormId, customImageUrl?: string): Promise<LoadedAvatarHandle> {
-  const rig = await createSpriteSelena(formId, customImageUrl);
-  const root = new THREE.Group();
-  root.add(rig.root);
-
-  return {
-    kind: 'sprite2d',
-    root,
-    modelRoot: rig.root,
-    spriteRig: rig,
-    baseHeight: rig.baseHeight,
-    update: ({ elapsed, formId: activeForm, action, musicEnergy, lookTarget, walkFacing }) => {
-      updateSpriteSelena(rig, activeForm, action, elapsed, musicEnergy, lookTarget, walkFacing ?? 0);
-    },
-    dispose: () => {
-      rig.dispose();
-    },
-  };
 }
 
 async function loadPmxHandle(coating: CoatingAsset, physicsEnabled: boolean): Promise<LoadedAvatarHandle> {

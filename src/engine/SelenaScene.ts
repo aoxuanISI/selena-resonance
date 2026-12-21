@@ -11,6 +11,7 @@ export interface SelenaSceneCallbacks {
   onPointerOverModelChange?: (isOverModel: boolean) => void;
   onScaleChange?: (newScale: number) => void;
   onModelStatusChange?: (status: { loading: boolean; error: string | null; label: string }) => void;
+  onFallbackTo2D?: (errorMsg: string) => void;
 }
 
 export class SelenaSceneController {
@@ -52,6 +53,7 @@ export class SelenaSceneController {
   private pointerNDC = new THREE.Vector2();
   private isOverModel = false;
   private pointerDownPos = { x: 0, y: 0 };
+  private lastScreenPos = { x: 0, y: 0 };
   private pointerMoved = false;
   private dragMode: 'none' | 'moveWindow' | 'orbit' = 'none';
   private lastClickTime = 0;
@@ -98,7 +100,7 @@ export class SelenaSceneController {
     this.renderer.toneMappingExposure = 1.04;
     container.appendChild(this.renderer.domElement);
 
-    // Three-point anime cel stage lighting (used when 3D PMX/VRM/GLB models are loaded)
+    // Three-point anime cel stage lighting (exclusively for 3D PMX/VRM/GLB models)
     const theme = SELENA_FORMS[initialForm].theme;
     this.fillLight = new THREE.HemisphereLight(0xf6f3ff, 0x261e3d, 1.18);
     this.scene.add(this.fillLight);
@@ -165,9 +167,9 @@ export class SelenaSceneController {
       this.avatar = nextHandle;
       this.avatarAnchor.add(nextHandle.root);
 
-      if (nextHandle.kind === 'sprite2d') {
-        this.targetYaw = THREE.MathUtils.clamp(this.targetYaw, -0.45, 0.45);
-      }
+      // Reset camera orientation cleanly when loading a new 3D model
+      this.targetYaw = 0;
+      this.targetPitch = 0.06;
 
       if (triggerVfx) {
         this.transitionProgress = 0;
@@ -177,47 +179,19 @@ export class SelenaSceneController {
       this.callbacks.onModelStatusChange?.({
         loading: false,
         error: null,
-        label:
-          nextHandle.kind === 'sprite2d'
-            ? `${form.shortName} · 2.5D 动态立绘`
-            : `${form.shortName} · ${coating?.name ?? nextHandle.kind.toUpperCase()} (3D)`,
+        label: `${form.shortName} · ${coating?.name ?? nextHandle.kind.toUpperCase()} (3D)`,
       });
     } catch (err) {
       if (nonce !== this.loadNonce) return;
-      const msg = err instanceof Error ? err.message : '模型加载失败，已自动回退到 2D 精绘立绘';
-      if (coating && coating.id !== 'builtin') {
-        try {
-          const fallback = await loadAvatarHandle(formId, null, false);
-          if (nonce !== this.loadNonce) {
-            fallback.dispose();
-            return;
-          }
-          if (this.avatar) {
-            this.avatarAnchor.remove(this.avatar.root);
-            this.avatar.dispose();
-          }
-          this.avatar = fallback;
-          this.avatarAnchor.add(fallback.root);
-          this.callbacks.onModelStatusChange?.({
-            loading: false,
-            error: msg,
-            label: `${form.shortName} · 2D 精绘立绘`,
-          });
-          return;
-        } catch (fallbackErr) {
-          const fMsg = fallbackErr instanceof Error ? fallbackErr.message : msg;
-          this.callbacks.onModelStatusChange?.({
-            loading: false,
-            error: fMsg,
-            label: `${form.shortName} · 立绘加载失败`,
-          });
-          return;
-        }
+      const msg = err instanceof Error ? err.message : '3D 模型加载失败，已自动切回纯 2D 精绘立绘';
+      if (this.callbacks.onFallbackTo2D) {
+        this.callbacks.onFallbackTo2D(msg);
+        return;
       }
       this.callbacks.onModelStatusChange?.({
         loading: false,
         error: msg,
-        label: `${form.shortName} · 立绘加载失败`,
+        label: `${form.shortName} · 模型加载失败`,
       });
     }
   }
@@ -261,10 +235,6 @@ export class SelenaSceneController {
 
   public setWalkDirection(dir: -1 | 0 | 1) {
     this.walkFacing = dir;
-    if (this.avatar?.kind === 'sprite2d') {
-      this.targetYaw = dir === 0 ? 0 : dir * 0.14;
-      return;
-    }
     this.targetYaw = dir === 0 ? 0 : dir > 0 ? 0.52 : -0.52;
   }
 
@@ -305,17 +275,6 @@ export class SelenaSceneController {
 
     this.raycaster.setFromCamera(this.pointerNDC, this.camera);
 
-    // Pixel-accurate alpha hit testing for 2D illustrated standees
-    if (this.avatar.kind === 'sprite2d' && this.avatar.spriteRig) {
-      const hits = this.raycaster.intersectObject(this.avatar.spriteRig.frontMesh, false);
-      if (hits.length === 0 || !hits[0].uv) return { hit: false, zone: 'body' };
-      const { x: u, y: v } = hits[0].uv;
-      if (!this.avatar.spriteRig.isOpaqueAtUV(u, v)) {
-        return { hit: false, zone: 'body' };
-      }
-      return { hit: true, zone: this.avatar.spriteRig.classifyUVHitZone(u, v) };
-    }
-
     const hits = this.raycaster.intersectObject(this.avatar.root, true);
     if (hits.length === 0) return { hit: false, zone: 'body' };
 
@@ -340,9 +299,7 @@ export class SelenaSceneController {
       const dx = e.clientX - this.pointerDownPos.x;
       const dy = e.clientY - this.pointerDownPos.y;
       if (Math.hypot(dx, dy) > 3) this.pointerMoved = true;
-      const nextYaw = this.targetYaw + dx * 0.012;
-      this.targetYaw =
-        this.avatar?.kind === 'sprite2d' ? THREE.MathUtils.clamp(nextYaw, -0.52, 0.52) : nextYaw;
+      this.targetYaw += dx * 0.012;
       this.targetPitch = THREE.MathUtils.clamp(this.targetPitch + dy * 0.006, -0.3, 0.45);
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
       return;
@@ -357,12 +314,15 @@ export class SelenaSceneController {
           this.setAction('drag');
         }
         if (window.selenaAPI?.isElectron) {
-          window.selenaAPI.movePetWindowBy(dx, dy);
+          const sdx = e.screenX - this.lastScreenPos.x;
+          const sdy = e.screenY - this.lastScreenPos.y;
+          this.lastScreenPos = { x: e.screenX, y: e.screenY };
+          if (sdx !== 0 || sdy !== 0) {
+            window.selenaAPI.movePetWindowBy(sdx, sdy);
+          }
         } else {
-          // In web preview mode, left-drag tilts/orbits Selena smoothly
-          const nextYaw = this.targetYaw + dx * 0.01;
-          this.targetYaw =
-            this.avatar?.kind === 'sprite2d' ? THREE.MathUtils.clamp(nextYaw, -0.52, 0.52) : nextYaw;
+          // In web preview mode, left-drag smoothly orbits the 3D model
+          this.targetYaw += dx * 0.01;
           this.pointerDownPos = { x: e.clientX, y: e.clientY };
         }
       }
@@ -382,6 +342,7 @@ export class SelenaSceneController {
     if (!hit) return;
 
     this.pointerDownPos = { x: e.clientX, y: e.clientY };
+    this.lastScreenPos = { x: e.screenX, y: e.screenY };
     this.pointerMoved = false;
     if (e.button === 2) {
       this.dragMode = 'orbit';
@@ -458,7 +419,7 @@ export class SelenaSceneController {
         const t = this.transitionProgress;
         const easeOut = 1 - Math.pow(1 - t, 3);
         arrivalScale = 0.82 + 0.18 * easeOut;
-        arrivalSpin = (1 - easeOut) * (this.avatar?.kind === 'sprite2d' ? 0.34 : Math.PI * 0.75);
+        arrivalSpin = (1 - easeOut) * Math.PI * 0.75;
       }
 
       this.avatarAnchor.scale.setScalar(this.modelScale * arrivalScale);
