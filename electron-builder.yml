@@ -21,8 +21,8 @@ win:
     - target: portable
       arch:
         - x64
-  artifactName: "Selena-Resonance-${version}-${arch}-${target}.${ext}"
 nsis:
+  artifactName: "Selena-Resonance-${version}-Windows-Setup.${ext}"
   oneClick: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
@@ -31,7 +31,7 @@ nsis:
   installerIcon: build/icon.ico
   uninstallerIcon: build/icon.ico
 portable:
-  artifactName: "Selena-Resonance-${version}-Windows-Portable.exe"
+  artifactName: "Selena-Resonance-${version}-Windows-Portable.${ext}"
 mac:
   icon: build/icon.png
   category: public.app-category.entertainment

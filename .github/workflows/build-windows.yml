@@ -31,7 +31,7 @@ jobs:
         run: npm run typecheck
 
       - name: Build Windows NSIS installer & Portable exe
-        run: npm run build:win
+        run: npm run build:win -- --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
@@ -41,7 +41,6 @@ jobs:
           name: Selena-Resonance-Windows-x64
           path: |
             release/*.exe
-            release/*.blockmap
           if-no-files-found: error
 
       - name: Publish GitHub Release on version tag
@@ -53,7 +52,12 @@ jobs:
           $tag = "${{ github.ref_name }}"
           $files = Get-ChildItem -Path "release" -Filter "*.exe" | ForEach-Object { $_.FullName }
           if (-not $files) { throw "No .exe files found in release/" }
-          gh release create $tag $files `
-            --title "赛琳娜 · 回响 $tag (Windows x64)" `
-            --notes "Windows 绿色便携版（Portable.exe，双击直接运行）与标准安装版（nsis.exe，含桌面快捷方式与开机自启支持）。首次运行未签名自编译应用时，如遇 Windows SmartScreen 提示请点「更多信息 → 仍要运行」。" `
-            --latest
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $files --clobber
+          } else {
+            gh release create $tag $files `
+              --title "赛琳娜 · 回响 $tag (Windows x64)" `
+              --notes "Windows 绿色便携版（Portable.exe，双击直接运行）与标准安装版（Setup.exe，含桌面快捷方式与开机自启支持）。首次运行未签名自编译应用时，如遇 Windows SmartScreen 提示请点「更多信息 → 仍要运行」。" `
+              --latest
+          }
