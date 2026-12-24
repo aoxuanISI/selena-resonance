@@ -54,6 +54,7 @@ import {
   CoatingAsset,
   FormId,
   PerformanceTier,
+  RenderModePreference,
   VmdMotionAsset,
   VoiceAsset,
 } from '../core/types';
@@ -69,6 +70,7 @@ interface WardrobeWindowProps {
   vmds: VmdMotionAsset[];
   voices: VoiceAsset[];
   hasPmxLoaded?: boolean;
+  is3DMode?: boolean;
   onSelectForm: (formId: FormId) => void;
   onSelectCoating: (formId: FormId, coatingId: string) => void;
   onAddCoating: (coating: CoatingAsset) => void;
@@ -107,6 +109,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
   vmds,
   voices,
   hasPmxLoaded = false,
+  is3DMode = false,
   onSelectForm,
   onSelectCoating,
   onAddCoating,
@@ -496,7 +499,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
             </div>
             <div>
               <h1 className="font-serif text-base font-semibold tracking-wide opera-glow-text">
-                星穹回响 v2.1 · 形态涂装馆
+                星穹回响 v2.2 · 形态涂装馆
               </h1>
               <p className="text-[11px] text-white/60">
                 赛琳娜 · 妖精骑士兰斯洛特 · 德拉科 — 17 套立绘/3D涂装、{totalOfficialLines} 条中/日官方语音与羁绊典藏
@@ -1292,7 +1295,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                 <h3 className="text-xs font-semibold text-white/80 mb-2.5">内置形态演绎动作</h3>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   {[
-                    { action: 'idle' as ActionState, title: '优雅待机', desc: '呼吸与视线视差跟随' },
+                    { action: 'idle' as ActionState, title: '优雅待机', desc: '原地柔和呼吸与眨眼（3D 含视线跟随）' },
                     { action: 'perform' as ActionState, title: '专属乐器演奏', desc: '乐韵律动与流光特效' },
                     { action: 'pat' as ActionState, title: '摸头回应', desc: '弹性欢欣与官方语音' },
                     { action: 'walk' as ActionState, title: '轻盈漫步', desc: '任务栏巡游步态展示' },
@@ -1563,6 +1566,54 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
           {tab === 'settings' && (
             <div className="space-y-4">
               <div className="p-4 rounded-2xl border border-white/10 bg-white/[0.03] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-white">2D / 3D 渲染模式</div>
+                  <span className="text-[10px] font-mono text-white/50">
+                    当前舞台：{is3DMode ? '3D WebGL 引擎' : '纯 2D 独立舞台'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {(
+                    [
+                      {
+                        id: 'auto',
+                        title: '自动（有 3D 涂装时启用 3D）',
+                        desc: '默认纯 2D 零 WebGL，切到 3D 涂装时按需加载',
+                      },
+                      {
+                        id: '2d',
+                        title: '锁定纯 2D（零 WebGL）',
+                        desc: '始终使用纯 2D 精绘立绘，彻底释放 3D 显存',
+                      },
+                      {
+                        id: '3d',
+                        title: '优先 3D 引擎',
+                        desc: '存在 3D 涂装时优先启用 3D 引擎（无 3D 涂装回退 2D）',
+                      },
+                    ] as Array<{ id: RenderModePreference; title: string; desc: string }>
+                  ).map((mode) => {
+                    const active = settings.renderModePreference === mode.id;
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        onClick={() => onUpdateSettings({ renderModePreference: mode.id })}
+                        style={
+                          active
+                            ? { borderColor: activeTheme.primary, background: `${activeTheme.glow}26` }
+                            : undefined
+                        }
+                        className="p-3 rounded-xl border border-white/10 bg-black/20 text-left transition hover:border-white/25"
+                      >
+                        <div className="text-xs font-semibold text-white">{mode.title}</div>
+                        <div className="text-[11px] text-white/55 mt-1">{mode.desc}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="p-4 rounded-2xl border border-white/10 bg-white/[0.03] space-y-3">
                 <div className="text-xs font-semibold text-white">渲染性能档位</div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   {(
@@ -1654,17 +1705,44 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                 <div className="p-4 rounded-2xl border border-white/10 bg-white/[0.03] space-y-3">
                   <div>
                     <div className="flex items-center justify-between text-xs text-white mb-1.5">
-                      <span>模型缩放比例</span>
-                      <span className="font-mono text-white/75">{Math.round(settings.modelScale * 100)}%</span>
+                      <span>纯 2D 立绘缩放</span>
+                      <span className="font-mono text-white/75">{Math.round(settings.scale2D * 100)}%</span>
                     </div>
                     <input
                       type="range"
-                      min={0.6}
-                      max={1.6}
+                      min={0.55}
+                      max={1.65}
                       step={0.05}
-                      value={settings.modelScale}
-                      onChange={(e) => onUpdateSettings({ modelScale: Number(e.target.value) })}
+                      value={settings.scale2D}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        onUpdateSettings({
+                          scale2D: val,
+                          ...(!is3DMode ? { modelScale: val } : {}),
+                        });
+                      }}
                       className="w-full accent-sky-400"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between text-xs text-white mb-1.5">
+                      <span>3D 模型缩放</span>
+                      <span className="font-mono text-white/75">{Math.round(settings.scale3D * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.55}
+                      max={1.65}
+                      step={0.05}
+                      value={settings.scale3D}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        onUpdateSettings({
+                          scale3D: val,
+                          ...(is3DMode ? { modelScale: val } : {}),
+                        });
+                      }}
+                      className="w-full accent-violet-400"
                     />
                   </div>
                   <div className="flex items-center justify-between gap-2 pt-1">
@@ -1685,7 +1763,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                         onClick={onResetView}
                         className="px-3 py-1.5 rounded-xl border border-white/15 hover:bg-white/10 text-xs text-white/80 transition"
                       >
-                        重置视角
+                        {is3DMode ? '回正 3D 视角' : '重置缩放 100%'}
                       </button>
                     )}
                   </div>
@@ -1703,7 +1781,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                     ['Alt + Shift + W', '切换 桌面驻留 / 任务栏巡游模式'],
                     ['Alt + Shift + H', '老板键：一键隐身 / 重新唤醒'],
                     ['左键拖拽 / 滚轮', '拖动桌宠位置 / 缩放角色体型'],
-                    ['右键拖拽 / 双击', '旋转视角 / 打开三层形态轮盘'],
+                    ['右键 / 双击', '2D 开轮盘 · 3D 拖拽旋转 / 双击开轮盘'],
                   ].map(([k, desc]) => (
                     <div key={k} className="flex items-center justify-between p-2 rounded-xl bg-black/25">
                       <span className="font-mono text-[11px]" style={{ color: activeTheme.accent }}>

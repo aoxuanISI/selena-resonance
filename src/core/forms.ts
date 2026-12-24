@@ -118,19 +118,6 @@ export function getVisibleFormOrder(showHidden: boolean): FormId[] {
   return showHidden ? FORM_ORDER : PRIMARY_FORM_ORDER;
 }
 
-const DEFAULT_PALETTE_3D = {
-  hair: 0xd9e2f2,
-  hairTip: 0x89b8f8,
-  eye: 0x7dd3fc,
-  skin: 0xfdf0ea,
-  dressPrimary: 0x1d1b33,
-  dressSecondary: 0x3b3164,
-  accentMetal: 0xe6c88a,
-  ribbon: 0x7dd3fc,
-  instrumentPrimary: 0xcbe8ff,
-  instrumentAccent: 0xf4d58d,
-  aura: 0x7dd3fc,
-};
 
 export const ALL_FORMS: Record<FormId, FormDefinition> = {
   // ======================== 1. SELENA (PGR) ========================
@@ -166,7 +153,6 @@ export const ALL_FORMS: Record<FormId, FormDefinition> = {
       lightHex: 0xc4b5fd,
       rimHex: 0x7c3aed,
     },
-    palette3D: { ...DEFAULT_PALETTE_3D, aura: 0x9b7bff },
     dialogues: {
       switchIn: [
         '暴风雨或许会打湿乐谱，但大提琴的共鸣不会停下……我回来了，指挥官。',
@@ -219,7 +205,6 @@ export const ALL_FORMS: Record<FormId, FormDefinition> = {
       lightHex: 0xf3d5ff,
       rimHex: 0xeab308,
     },
-    palette3D: { ...DEFAULT_PALETTE_3D, aura: 0xc084fc },
     dialogues: {
       switchIn: [
         '能与指挥官一起进行这场随想曲的演奏，是我的荣幸。',
@@ -273,7 +258,6 @@ export const ALL_FORMS: Record<FormId, FormDefinition> = {
       lightHex: 0xe0f2fe,
       rimHex: 0x38bdf8,
     },
-    palette3D: { ...DEFAULT_PALETTE_3D, aura: 0x7dd3fc },
     dialogues: {
       switchIn: [
         '我在尝试写一首当下的诗，要有你的眉眼，你的声音……最重要的是，我们在诗里也会重逢。',
@@ -326,7 +310,6 @@ export const ALL_FORMS: Record<FormId, FormDefinition> = {
       lightHex: 0xfff3d6,
       rimHex: 0xd97706,
     },
-    palette3D: { ...DEFAULT_PALETTE_3D, aura: 0xf5c77e },
     dialogues: {
       switchIn: ['幕布拉开之前，先把这束刚折好的白鸢尾送给你——亲爱的笔友！'],
       patHead: ['诶嘿嘿……演出前被这样摸头的话，我上台一定会笑场啦！'],
@@ -374,7 +357,6 @@ export const ALL_FORMS: Record<FormId, FormDefinition> = {
       lightHex: 0xffd1dc,
       rimHex: 0xbe123c,
     },
-    palette3D: { ...DEFAULT_PALETTE_3D, aura: 0xf43f5e },
     dialogues: {
       switchIn: ['……即使被染成猩红，也依然记得你的频率。不要害怕，我不会伤害你。'],
       patHead: ['……居然敢触碰潮汐的中心。你的手，还是一如既往地不顾一切呢。'],
@@ -423,7 +405,6 @@ export const ALL_FORMS: Record<FormId, FormDefinition> = {
       lightHex: 0xe0f2fe,
       rimHex: 0x0284c7,
     },
-    palette3D: { ...DEFAULT_PALETTE_3D, aura: 0x38bdf8 },
     dialogues: {
       switchIn: [
         '妖精骑士兰斯洛特，着装完毕。御主，有需要斩断的麻烦就交给我吧。',
@@ -476,7 +457,6 @@ export const ALL_FORMS: Record<FormId, FormDefinition> = {
       lightHex: 0xebf4ff,
       rimHex: 0x2563eb,
     },
-    palette3D: { ...DEFAULT_PALETTE_3D, aura: 0x60a5fa },
     dialogues: {
       switchIn: [
         '哼哼，这身衣服可不能弄脏哦——毕竟是为你换上的嘛，御主。',
@@ -529,7 +509,6 @@ export const ALL_FORMS: Record<FormId, FormDefinition> = {
       lightHex: 0xcffafe,
       rimHex: 0x0891b2,
     },
-    palette3D: { ...DEFAULT_PALETTE_3D, aura: 0x22d3ee },
     dialogues: {
       switchIn: [
         '龙之心核，全开——这就是我真正的模样，阿尔比恩之翼，为你而展！',
@@ -582,7 +561,6 @@ export const ALL_FORMS: Record<FormId, FormDefinition> = {
       lightHex: 0xffe4e6,
       rimHex: 0xe11d48,
     },
-    palette3D: { ...DEFAULT_PALETTE_3D, aura: 0xf43f5e },
     dialogues: {
       switchIn: ['赤热偏位展开！热量超标又如何——为了你，我随时可以燃尽一切！'],
       patHead: ['烫、现在真的很烫哦！……你这家伙，还真是一点都不怕烧伤啊。'],
@@ -629,7 +607,6 @@ export const ALL_FORMS: Record<FormId, FormDefinition> = {
       lightHex: 0xe0f2fe,
       rimHex: 0x0284c7,
     },
-    palette3D: { ...DEFAULT_PALETTE_3D, aura: 0x38bdf8 },
     dialogues: {
       switchIn: ['呼呼，夏天怎么能少了最强的龙呢！御主，一起去海边兜风吧！'],
       patHead: ['唔嗯……马尾会被你揉乱的啦！不过……好吧，再多摸两下。'],
@@ -676,7 +653,6 @@ export const ALL_FORMS: Record<FormId, FormDefinition> = {
       lightHex: 0xe0e7ff,
       rimHex: 0x4f46e5,
     },
-    palette3D: { ...DEFAULT_PALETTE_3D, aura: 0x818cf8 },
     dialogues: {
       switchIn: ['呼呼，现在的我可是正宗的湖中水妖精哦。御主，有没有被迷住呀？'],
       patHead: ['诶嘿嘿……角很敏感的哦，要轻一点摸啦，御主～'],
@@ -723,7 +699,6 @@ export const ALL_FORMS: Record<FormId, FormDefinition> = {
       lightHex: 0xdbeafe,
       rimHex: 0x1d4ed8,
     },
-    palette3D: { ...DEFAULT_PALETTE_3D, aura: 0x3b82f6 },
     dialogues: {
       switchIn: ['梅柳齐娜·翁蒂娜，全武装弹射准备就绪！御主，向着青空地平线出发吧！'],
       patHead: ['哈哈！被御主夸奖的时候，比飞出三倍音速还开心呢！'],
@@ -772,7 +747,6 @@ export const ALL_FORMS: Record<FormId, FormDefinition> = {
       lightHex: 0xffe4d6,
       rimHex: 0xb91c1c,
     },
-    palette3D: { ...DEFAULT_PALETTE_3D, aura: 0xef4444 },
     dialogues: {
       switchIn: [
         '哼，竟然把余呼唤到这方寸屏幕之间……既已立契，便让余好好品鉴汝的作为吧。',
@@ -825,7 +799,6 @@ export const ALL_FORMS: Record<FormId, FormDefinition> = {
       lightHex: 0xffedd5,
       rimHex: 0xdc2626,
     },
-    palette3D: { ...DEFAULT_PALETTE_3D, aura: 0xf97316 },
     dialogues: {
       switchIn: ['七冠既立，黑焰燃起！御主，可要好好握紧驾驭余的缰绳啊！'],
       patHead: ['唔……明知黑焰缭绕还敢伸手，汝这人类真是胆大包天……不讨厌就是了。'],
@@ -872,7 +845,6 @@ export const ALL_FORMS: Record<FormId, FormDefinition> = {
       lightHex: 0xffe8d6,
       rimHex: 0xd97706,
     },
-    palette3D: { ...DEFAULT_PALETTE_3D, aura: 0xe11d48 },
     dialogues: {
       switchIn: [
         '舞台已备，帷幕升起——让余以成长之姿，与汝共赴这场华丽的盛宴吧，御主！',
@@ -925,7 +897,6 @@ export const ALL_FORMS: Record<FormId, FormDefinition> = {
       lightHex: 0xfef3c7,
       rimHex: 0xb45309,
     },
-    palette3D: { ...DEFAULT_PALETTE_3D, aura: 0xf59e0b },
     dialogues: {
       switchIn: ['Alter Ego 灵基现界！跨越另一个迦勒底的时空，余再度站在汝面前了。'],
       patHead: ['哼……别因为换了职阶就以为余变好欺负了！……手倒是很暖和。'],
@@ -973,7 +944,6 @@ export const ALL_FORMS: Record<FormId, FormDefinition> = {
       lightHex: 0xfde68a,
       rimHex: 0x991b1b,
     },
-    palette3D: { ...DEFAULT_PALETTE_3D, aura: 0xdc2626 },
     dialogues: {
       switchIn: ['仰望吧，颤栗吧——然唯独汝，可立于余之王座身侧。'],
       patHead: ['……竟敢轻抚终末女皇的冠冕。真是无可救药又令余心折的人类啊。'],
@@ -1235,6 +1205,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     draco_alterego: 'builtin',
     draco_queen: 'builtin',
   },
+  renderModePreference: 'auto',
   showHiddenForms: false,
   autoWatchDownloads: true,
   autoRotateShift: false,
@@ -1242,6 +1213,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   physicsEnabled: true,
   movementMode: 'stationed',
   modelScale: 1.0,
+  scale2D: 1.0,
+  scale3D: 1.0,
   soundEnabled: true,
   soundVolume: 0.65,
   voiceLanguage: 'zh',

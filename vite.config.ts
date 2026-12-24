@@ -13,6 +13,21 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     chunkSizeWarningLimit: 1800,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const normalized = id.replace(/\\/g, '/');
+          if (
+            normalized.includes('/node_modules/three/') ||
+            normalized.includes('/node_modules/@pixiv/three-vrm') ||
+            normalized.includes('/node_modules/mmd-parser/')
+          ) {
+            return 'three-vendor';
+          }
+          return undefined;
+        },
+      },
+    },
   },
   optimizeDeps: {
     include: ['three', '@pixiv/three-vrm', 'mmd-parser', 'jszip'],

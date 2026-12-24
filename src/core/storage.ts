@@ -6,6 +6,7 @@ import {
   CoatingAsset,
   FormId,
   ModelFormat,
+  RenderModePreference,
   VmdMotionAsset,
   VoiceAsset,
   VoiceEventType,
@@ -13,6 +14,8 @@ import {
 
 const LS_SETTINGS = 'selena_resonance_settings_v1';
 const LS_BOND = 'selena_resonance_bond_v1';
+const MIN_SCALE = 0.55;
+const MAX_SCALE = 1.65;
 
 export interface LoadedAppState {
   settings: AppSettings;
@@ -22,10 +25,44 @@ export interface LoadedAppState {
   voices: VoiceAsset[];
 }
 
+function clampScale(value: unknown, fallback: number): number {
+  const num = typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+  return Math.min(MAX_SCALE, Math.max(MIN_SCALE, num));
+}
+
+function isValidRenderModePreference(value: unknown): value is RenderModePreference {
+  return value === 'auto' || value === '2d' || value === '3d';
+}
+
 function mergeSettings(raw: Partial<AppSettings> | null | undefined): AppSettings {
+  const legacyScale =
+    typeof raw?.modelScale === 'number' && Number.isFinite(raw.modelScale)
+      ? raw.modelScale
+      : undefined;
+
+  const scale2D = clampScale(
+    raw?.scale2D !== undefined ? raw.scale2D : (legacyScale ?? DEFAULT_SETTINGS.scale2D),
+    DEFAULT_SETTINGS.scale2D,
+  );
+  const scale3D = clampScale(
+    raw?.scale3D !== undefined ? raw.scale3D : (legacyScale ?? DEFAULT_SETTINGS.scale3D),
+    DEFAULT_SETTINGS.scale3D,
+  );
+  const modelScale = clampScale(
+    legacyScale !== undefined ? legacyScale : scale2D,
+    DEFAULT_SETTINGS.modelScale,
+  );
+  const renderModePreference: RenderModePreference = isValidRenderModePreference(raw?.renderModePreference)
+    ? raw.renderModePreference
+    : 'auto';
+
   const merged: AppSettings = {
     ...DEFAULT_SETTINGS,
     ...(raw ?? {}),
+    renderModePreference,
+    modelScale,
+    scale2D,
+    scale3D,
     activeCoatingByForm: {
       ...DEFAULT_SETTINGS.activeCoatingByForm,
       ...(raw?.activeCoatingByForm ?? {}),

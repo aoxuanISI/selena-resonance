@@ -37,6 +37,10 @@ protocol.registerSchemesAsPrivileged([
 
 const PET_WIDTH = 420;
 const PET_HEIGHT = 540;
+const PET_MIN_WIDTH = 340;
+const PET_MAX_WIDTH = 780;
+const PET_MIN_HEIGHT = 440;
+const PET_MAX_HEIGHT = 920;
 
 let petWindow: BrowserWindow | null = null;
 let wardrobeWindow: BrowserWindow | null = null;
@@ -88,9 +92,48 @@ function hardenWindow(win: BrowserWindow) {
 
 function positionPetDefault(win: BrowserWindow) {
   const { workArea } = screen.getPrimaryDisplay();
-  const x = Math.round(workArea.x + workArea.width - PET_WIDTH - 24);
-  const y = Math.round(workArea.y + workArea.height - PET_HEIGHT + 18);
+  const [curW, curH] = win.getSize();
+  const x = Math.round(workArea.x + workArea.width - curW - 24);
+  const y = Math.round(workArea.y + workArea.height - curH + 18);
   win.setPosition(x, y, false);
+}
+
+function resizePetWindowAnchored(win: BrowserWindow, width: number, height: number) {
+  const cur = win.getBounds();
+  const { workArea } = screen.getDisplayMatching(cur);
+  const maxW = Math.max(PET_MIN_WIDTH, Math.min(PET_MAX_WIDTH, workArea.width - 24));
+  const maxH = Math.max(PET_MIN_HEIGHT, Math.min(PET_MAX_HEIGHT, workArea.height - 24));
+
+  const rawW = Number.isFinite(width) ? width : cur.width;
+  const rawH = Number.isFinite(height) ? height : cur.height;
+  const targetW = Math.round(Math.min(maxW, Math.max(PET_MIN_WIDTH, rawW)));
+  const targetH = Math.round(Math.min(maxH, Math.max(PET_MIN_HEIGHT, rawH)));
+
+  if (targetW === cur.width && targetH === cur.height) {
+    return;
+  }
+
+  // Preserve bottom-center anchor relative to current window bounds, clamped inside workArea
+  const anchorCenterX = cur.x + cur.width / 2;
+  const anchorBottomY = cur.y + cur.height;
+  const desiredX = Math.round(anchorCenterX - targetW / 2);
+  const desiredY = Math.round(anchorBottomY - targetH);
+
+  const minX = workArea.x;
+  const maxX = Math.max(minX, workArea.x + workArea.width - targetW);
+  const minY = workArea.y;
+  const maxY = Math.max(minY, workArea.y + workArea.height - targetH);
+
+  const nextX = Math.min(maxX, Math.max(minX, desiredX));
+  const nextY = Math.min(maxY, Math.max(minY, desiredY));
+
+  const wasResizable = win.isResizable();
+  if (!wasResizable) win.setResizable(true);
+  try {
+    win.setBounds({ x: nextX, y: nextY, width: targetW, height: targetH }, false);
+  } finally {
+    if (!wasResizable) win.setResizable(false);
+  }
 }
 
 function createTrayIcon(): Electron.NativeImage {
@@ -188,7 +231,8 @@ function startStrollLoop() {
   if (!petWindow || petWindow.isDestroyed()) return;
 
   const { workArea } = screen.getPrimaryDisplay();
-  const baseY = Math.round(workArea.y + workArea.height - PET_HEIGHT + 24);
+  const [, initialH] = petWindow.getSize();
+  const baseY = Math.round(workArea.y + workArea.height - initialH + 24);
   const [curX] = petWindow.getPosition();
   petWindow.setPosition(curX, baseY, false);
   sendToWindow(petWindow, 'stroll-direction', strollDir);
@@ -206,8 +250,9 @@ function startStrollLoop() {
 
     const { workArea: wa } = screen.getPrimaryDisplay();
     const [x] = petWindow.getPosition();
+    const [curW, curH] = petWindow.getSize();
     const minX = wa.x - 40;
-    const maxX = wa.x + wa.width - PET_WIDTH + 40;
+    const maxX = wa.x + wa.width - curW + 40;
     let nextX = x + strollDir * 2;
 
     if (nextX >= maxX) {
@@ -226,7 +271,7 @@ function startStrollLoop() {
       sendToWindow(petWindow, 'stroll-direction', 0);
     }
 
-    petWindow.setPosition(Math.round(nextX), Math.round(wa.y + wa.height - PET_HEIGHT + 24), false);
+    petWindow.setPosition(Math.round(nextX), Math.round(wa.y + wa.height - curH + 24), false);
   }, 33);
 }
 
@@ -362,7 +407,7 @@ function rebuildTrayMenu() {
   }
 
   const menu = Menu.buildFromTemplate([
-    { label: '星穹回响 v2.1 · 赛琳娜 / 妖兰 / 德拉科', enabled: false },
+    { label: '星穹回响 v2.2 · 赛琳娜 / 妖兰 / 德拉科', enabled: false },
     { type: 'separator' },
     {
       label: '切换角色与形态',
@@ -490,7 +535,7 @@ function registerIpcHandlers() {
 
   ipcMain.on('pet:resize', (_e, width: number, height: number) => {
     if (petWindow && !petWindow.isDestroyed()) {
-      petWindow.setSize(Math.round(width), Math.round(height));
+      resizePetWindowAnchored(petWindow, width, height);
     }
   });
 
@@ -648,9 +693,15 @@ async function tryAutoImportDownloadFile(filePath: string, activateForm = true):
     });
 
     const latest = store.loadAll();
+    const legacyScale =
+      typeof latest.settings?.modelScale === 'number' && Number.isFinite(latest.settings.modelScale)
+        ? latest.settings.modelScale
+        : undefined;
     const mergedSettings: AppSettings = {
       ...DEFAULT_SETTINGS,
       ...(latest.settings ?? {}),
+      scale2D: latest.settings?.scale2D ?? legacyScale ?? DEFAULT_SETTINGS.scale2D,
+      scale3D: latest.settings?.scale3D ?? legacyScale ?? DEFAULT_SETTINGS.scale3D,
       activeCoatingByForm: {
         ...DEFAULT_SETTINGS.activeCoatingByForm,
         ...(latest.settings?.activeCoatingByForm ?? {}),
@@ -788,7 +839,7 @@ app.whenReady().then(() => {
   createPetWindow();
 
   tray = new Tray(createTrayIcon());
-  tray.setToolTip('星穹回响 v2.1 · 赛琳娜 / 妖兰 / 德拉科 (2D/3D 桌宠)');
+  tray.setToolTip('星穹回响 v2.2 · 赛琳娜 / 妖兰 / 德拉科 (2D/3D 桌宠)');
   tray.on('double-click', () => {
     petWindow?.show();
     sendToWindow(petWindow, 'toggle-wheel');

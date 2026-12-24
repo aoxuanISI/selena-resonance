@@ -11,7 +11,17 @@ export interface SelenaSceneCallbacks {
   onPointerOverModelChange?: (isOverModel: boolean) => void;
   onScaleChange?: (newScale: number) => void;
   onModelStatusChange?: (status: { loading: boolean; error: string | null; label: string }) => void;
+  onPmxLoadedChange?: (loaded: boolean) => void;
   onFallbackTo2D?: (errorMsg: string) => void;
+}
+
+export interface SelenaSceneSyncOptions {
+  action?: ActionState;
+  walkFacing?: -1 | 0 | 1;
+  asleep?: boolean;
+  modelScale?: number;
+  performanceTier?: PerformanceTier;
+  physicsEnabled?: boolean;
 }
 
 export class SelenaSceneController {
@@ -65,6 +75,7 @@ export class SelenaSceneController {
   private resizeObserver: ResizeObserver;
   private callbacks: SelenaSceneCallbacks;
   private loadNonce = 0;
+  private disposed = false;
 
   // Bound event listeners
   private boundPointerMove: (e: PointerEvent) => void;
@@ -137,7 +148,41 @@ export class SelenaSceneController {
     this.startLoop();
   }
 
+  public syncState(opts: SelenaSceneSyncOptions) {
+    if (this.disposed) return;
+    if (opts.performanceTier !== undefined) {
+      this.setPerformanceTier(opts.performanceTier);
+    }
+    if (opts.physicsEnabled !== undefined) {
+      this.setPhysicsEnabled(opts.physicsEnabled);
+    }
+    if (opts.modelScale !== undefined) {
+      this.setModelScale(opts.modelScale);
+    }
+    if (opts.asleep !== undefined) {
+      this.setAsleep(opts.asleep);
+    }
+    if (opts.action !== undefined) {
+      this.setAction(opts.action);
+    }
+    if (opts.walkFacing !== undefined) {
+      this.setWalkDirection(opts.walkFacing);
+    }
+  }
+
+  private clearCurrentAvatar() {
+    if (!this.avatar) return;
+    this.avatarAnchor.remove(this.avatar.root);
+    this.avatar.dispose();
+    this.avatar = null;
+  }
+
+  private notifyPmxLoaded() {
+    this.callbacks.onPmxLoadedChange?.(this.avatar?.kind === 'pmx');
+  }
+
   public async setAvatar(formId: FormId, coating: CoatingAsset | null, triggerVfx = true) {
+    if (this.disposed) return;
     const nonce = ++this.loadNonce;
     this.formId = formId;
     const form = SELENA_FORMS[formId];
@@ -155,20 +200,18 @@ export class SelenaSceneController {
 
     try {
       const nextHandle = await loadAvatarHandle(formId, coating, this.physicsEnabled);
-      if (nonce !== this.loadNonce) {
+      if (this.disposed || nonce !== this.loadNonce) {
         nextHandle.dispose();
         return;
       }
 
-      if (this.avatar) {
-        this.avatarAnchor.remove(this.avatar.root);
-        this.avatar.dispose();
-      }
+      this.clearCurrentAvatar();
       this.avatar = nextHandle;
       this.avatarAnchor.add(nextHandle.root);
+      this.notifyPmxLoaded();
 
-      // Reset camera orientation cleanly when loading a new 3D model
-      this.targetYaw = 0;
+      // Reset camera orientation cleanly when loading a new 3D model while preserving active walk facing
+      this.targetYaw = this.walkFacing === 0 ? 0 : this.walkFacing > 0 ? 0.52 : -0.52;
       this.targetPitch = 0.06;
 
       if (triggerVfx) {
@@ -182,8 +225,10 @@ export class SelenaSceneController {
         label: `${form.shortName} · ${coating?.name ?? nextHandle.kind.toUpperCase()} (3D)`,
       });
     } catch (err) {
-      if (nonce !== this.loadNonce) return;
+      if (this.disposed || nonce !== this.loadNonce) return;
       const msg = err instanceof Error ? err.message : '3D 模型加载失败，已自动切回纯 2D 精绘立绘';
+      this.clearCurrentAvatar();
+      this.notifyPmxLoaded();
       if (this.callbacks.onFallbackTo2D) {
         this.callbacks.onFallbackTo2D(msg);
         return;
@@ -197,14 +242,17 @@ export class SelenaSceneController {
   }
 
   public async playVmd(vmdUrl: string): Promise<boolean> {
-    if (!this.avatar?.applyVmd) return false;
-    await this.avatar.applyVmd(vmdUrl, this.physicsEnabled);
+    const targetAvatar = this.avatar;
+    if (this.disposed || !targetAvatar?.applyVmd) return false;
+    await targetAvatar.applyVmd(vmdUrl, this.physicsEnabled);
+    if (this.disposed || this.avatar !== targetAvatar) return false;
     this.actionState = 'vmd';
     this.particles.triggerInteractionSpark(1.2);
     return true;
   }
 
   public stopVmd() {
+    if (this.disposed) return;
     this.avatar?.clearVmd?.();
     if (this.actionState === 'vmd') {
       this.actionState = 'idle';
@@ -212,6 +260,7 @@ export class SelenaSceneController {
   }
 
   public setAction(action: ActionState, durationMs?: number) {
+    if (this.disposed) return;
     if (this.actionRevertTimer !== null) {
       window.clearTimeout(this.actionRevertTimer);
       this.actionRevertTimer = null;
@@ -225,7 +274,7 @@ export class SelenaSceneController {
 
     if (durationMs && durationMs > 0) {
       this.actionRevertTimer = window.setTimeout(() => {
-        if (this.actionState === action) {
+        if (!this.disposed && this.actionState === action) {
           this.actionState = 'idle';
         }
         this.actionRevertTimer = null;
@@ -234,29 +283,35 @@ export class SelenaSceneController {
   }
 
   public setWalkDirection(dir: -1 | 0 | 1) {
+    if (this.disposed) return;
     this.walkFacing = dir;
     this.targetYaw = dir === 0 ? 0 : dir > 0 ? 0.52 : -0.52;
   }
 
   public setPerformanceTier(tier: PerformanceTier) {
+    if (this.disposed) return;
     this.performanceTier = tier;
     const maxDpr = tier === 'high' ? 2 : tier === 'balanced' ? 1.5 : 1;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
   }
 
   public setPhysicsEnabled(enabled: boolean) {
+    if (this.disposed) return;
     this.physicsEnabled = enabled;
   }
 
   public setModelScale(scale: number) {
+    if (this.disposed) return;
     this.modelScale = THREE.MathUtils.clamp(scale, 0.55, 1.65);
   }
 
   public setAsleep(asleep: boolean) {
+    if (this.disposed) return;
     this.asleep = asleep;
   }
 
   public resetCamera() {
+    if (this.disposed) return;
     this.targetYaw = 0;
     this.targetPitch = 0.06;
     this.modelScale = 1.0;
@@ -267,8 +322,15 @@ export class SelenaSceneController {
     return this.avatar?.kind === 'pmx';
   }
 
+  private getEffectiveScale(): number {
+    const windowScale = window.selenaAPI?.isElectron
+      ? Math.max(1, this.container.clientHeight / 540)
+      : 1;
+    return this.modelScale / windowScale;
+  }
+
   private getHitInfo(clientX: number, clientY: number): { hit: boolean; zone: HitZone } {
-    if (!this.avatar) return { hit: false, zone: 'body' };
+    if (this.disposed || !this.avatar) return { hit: false, zone: 'body' };
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
@@ -284,13 +346,15 @@ export class SelenaSceneController {
 
     // Height-based hit zone classification for external PMX/VRM/GLB models
     const h = this.avatar.baseHeight || 1.8;
-    const relY = first.point.y / (h * this.modelScale);
+    const effectiveScale = this.getEffectiveScale();
+    const relY = first.point.y / (h * effectiveScale);
     if (relY >= 0.72) return { hit: true, zone: 'head' };
-    if (Math.abs(first.point.x) > 0.28 * this.modelScale) return { hit: true, zone: 'instrument' };
+    if (Math.abs(first.point.x) > 0.28 * effectiveScale) return { hit: true, zone: 'instrument' };
     return { hit: true, zone: 'body' };
   }
 
   private onPointerMove(e: PointerEvent) {
+    if (this.disposed) return;
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.lookTarget.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     this.lookTarget.y = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
@@ -338,6 +402,7 @@ export class SelenaSceneController {
   }
 
   private onPointerDown(e: PointerEvent) {
+    if (this.disposed) return;
     const { hit } = this.getHitInfo(e.clientX, e.clientY);
     if (!hit) return;
 
@@ -354,7 +419,7 @@ export class SelenaSceneController {
   }
 
   private onPointerUp(e: PointerEvent) {
-    if (this.dragMode === 'none') return;
+    if (this.disposed || this.dragMode === 'none') return;
     const prevMode = this.dragMode;
     this.dragMode = 'none';
     this.renderer.domElement.style.cursor = this.isOverModel ? 'grab' : 'default';
@@ -379,7 +444,7 @@ export class SelenaSceneController {
   }
 
   private onWheel(e: WheelEvent) {
-    if (!this.isOverModel) return;
+    if (this.disposed || !this.isOverModel) return;
     e.preventDefault();
     const delta = e.deltaY > 0 ? -0.06 : 0.06;
     this.setModelScale(this.modelScale + delta);
@@ -387,6 +452,7 @@ export class SelenaSceneController {
   }
 
   private handleResize() {
+    if (this.disposed) return;
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     this.camera.aspect = w / h;
@@ -396,6 +462,7 @@ export class SelenaSceneController {
 
   private startLoop() {
     const loop = (now: number) => {
+      if (this.disposed) return;
       this.rafId = requestAnimationFrame(loop);
       if (this.asleep) return;
 
@@ -422,7 +489,7 @@ export class SelenaSceneController {
         arrivalSpin = (1 - easeOut) * Math.PI * 0.75;
       }
 
-      this.avatarAnchor.scale.setScalar(this.modelScale * arrivalScale);
+      this.avatarAnchor.scale.setScalar(this.getEffectiveScale() * arrivalScale);
       this.avatarAnchor.rotation.y = this.modelYaw + arrivalSpin;
 
       const camDist = 4.18;
@@ -463,8 +530,18 @@ export class SelenaSceneController {
   }
 
   public dispose() {
-    if (this.rafId !== null) cancelAnimationFrame(this.rafId);
-    if (this.actionRevertTimer !== null) window.clearTimeout(this.actionRevertTimer);
+    if (this.disposed) return;
+    this.disposed = true;
+    this.loadNonce += 1;
+
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (this.actionRevertTimer !== null) {
+      window.clearTimeout(this.actionRevertTimer);
+      this.actionRevertTimer = null;
+    }
     this.resizeObserver.disconnect();
 
     const dom = this.renderer.domElement;
@@ -474,7 +551,13 @@ export class SelenaSceneController {
     dom.removeEventListener('wheel', this.boundWheel);
     dom.removeEventListener('contextmenu', this.boundContextMenu);
 
-    this.avatar?.dispose();
+    if (this.isOverModel) {
+      this.isOverModel = false;
+      this.callbacks.onPointerOverModelChange?.(false);
+    }
+
+    this.clearCurrentAvatar();
+    this.notifyPmxLoaded();
     this.particles.dispose();
     this.renderer.dispose();
     if (dom.parentElement === this.container) {

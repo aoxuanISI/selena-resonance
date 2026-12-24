@@ -900,6 +900,10 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
   const activeTheme = SELENA_FORMS[formId].theme;
   const activeRect = computeSpriteRect(activeLayer, stageSize.width, stageSize.height);
   const prevRect = computeSpriteRect(prevLayer, stageSize.width, stageSize.height);
+  // In Electron, growing the pet window beyond 420x540 already scales activeRect proportionally;
+  // divide visual CSS scale by windowScale so scale > 1.0 stays linear instead of quadratic (scale^2).
+  const windowScale = isElectron ? Math.max(1, stageSize.height / 540) : 1;
+  const visualScale = modelScale / windowScale;
 
   // Soft ambient halo glow (replaces 3D ring & offset auraMesh; fades completely inside window edges!)
   const haloOpacity = checkerBackdrop ? 0.06 : isElectron ? 0.14 : 0.22;
@@ -952,7 +956,7 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
             width: `${prevRect.width}px`,
             height: `${prevRect.height}px`,
             bottom: `${prevRect.bottomOffset}px`,
-            transform: `translateX(-50%) scale(${modelScale}) scaleX(${shownFlip})`,
+            transform: `translateX(-50%) scale(${visualScale}) scaleX(${shownFlip})`,
             transformOrigin: 'center bottom',
           }}
         >
@@ -974,7 +978,7 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
             width: `${activeRect.width}px`,
             height: `${activeRect.height}px`,
             bottom: `${activeRect.bottomOffset}px`,
-            transform: `translateX(-50%) scale(${modelScale}) scaleX(${shownFlip})`,
+            transform: `translateX(-50%) scale(${visualScale}) scaleX(${shownFlip})`,
             transformOrigin: 'center bottom',
             opacity: activeEntered ? flipOpacity : 0,
             transition: flipOpacity === 0 || !activeEntered

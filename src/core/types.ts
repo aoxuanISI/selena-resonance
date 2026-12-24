@@ -24,7 +24,9 @@ export type FormId =
   | 'draco_alterego'
   | 'draco_queen';
 
-export type ModelFormat = 'sprite2d' | 'procedural' | 'pmx' | 'vrm' | 'glb';
+export type ModelFormat = 'sprite2d' | 'pmx' | 'vrm' | 'glb';
+
+export type RenderModePreference = 'auto' | '2d' | '3d';
 
 export type PerformanceTier = 'high' | 'balanced' | 'eco';
 
@@ -75,20 +77,6 @@ export interface FormTheme {
   secondaryParticleHex: number;
   lightHex: number;
   rimHex: number;
-}
-
-export interface FormPalette3D {
-  hair: number;
-  hairTip: number;
-  eye: number;
-  skin: number;
-  dressPrimary: number;
-  dressSecondary: number;
-  accentMetal: number;
-  ribbon: number;
-  instrumentPrimary: number;
-  instrumentAccent: number;
-  aura: number;
 }
 
 export interface FormDialogueSet {
@@ -150,7 +138,6 @@ export interface FormDefinition {
   aplayboxOfficialPage: string;
   aplayboxFeaturedUrl?: string;
   theme: FormTheme;
-  palette3D: FormPalette3D;
   dialogues: FormDialogueSet;
 }
 
@@ -205,6 +192,8 @@ export interface PoeticLetter {
 export interface AppSettings {
   activeFormId: FormId;
   activeCoatingByForm: Partial<Record<FormId, string>>;
+  /** Preferred rendering mode: 'auto' (3D when a 3D coating is active, else 2D), '2d', or '3d' */
+  renderModePreference: RenderModePreference;
   /** Whether to show hidden/story boss forms (Siren / Queen Draco) in wheel, top bar, and shortcuts */
   showHiddenForms: boolean;
   /** Automatically watch Windows/OS Downloads folder for newly downloaded model packs */
@@ -214,7 +203,12 @@ export interface AppSettings {
   performanceTier: PerformanceTier;
   physicsEnabled: boolean;
   movementMode: MovementMode;
+  /** Legacy/synced active scale for backward compatibility */
   modelScale: number;
+  /** Independent scale factor for 2D sprite stage [0.55, 1.65] */
+  scale2D: number;
+  /** Independent scale factor for 3D WebGL stage [0.55, 1.65] */
+  scale3D: number;
   soundEnabled: boolean;
   soundVolume: number;
   voiceLanguage: 'zh' | 'jp';

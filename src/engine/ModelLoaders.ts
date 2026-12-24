@@ -132,7 +132,7 @@ export async function loadAvatarHandle(
   coating: CoatingAsset | null,
   physicsEnabled: boolean,
 ): Promise<LoadedAvatarHandle> {
-  if (!coating || coating.format === 'sprite2d' || coating.format === 'procedural' || coating.id === 'builtin') {
+  if (!coating || coating.format === 'sprite2d' || coating.id === 'builtin') {
     throw new Error('2D 立绘由独立纯 2D 渲染层托管，不会进入 Three.js 3D 管线');
   }
 

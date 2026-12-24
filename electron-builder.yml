@@ -1,5 +1,5 @@
 appId: com.selenaresonance.desktoppet
-productName: 赛琳娜·回响 Selena Resonance
+productName: 星穹回响 Selena Resonance
 copyright: Copyright © 2026 Selena Resonance Fan Project
 directories:
   output: release
@@ -27,7 +27,7 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: 赛琳娜·回响 桌宠
+  shortcutName: 星穹回响 桌宠
   installerIcon: build/icon.ico
   uninstallerIcon: build/icon.ico
 portable:

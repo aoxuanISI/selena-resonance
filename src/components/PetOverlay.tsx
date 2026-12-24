@@ -38,11 +38,10 @@ import {
   VoiceAsset,
   VoiceEventType,
 } from '../core/types';
-import { SelenaSceneController } from '../engine/SelenaScene';
 import { MusicBar } from './MusicBar';
+import { PetStage, PetStageHandle } from './PetStage';
 import { PomodoroPanel } from './PomodoroPanel';
 import { RadialWheel } from './RadialWheel';
-import { SpriteStage2D } from './SpriteStage2D';
 import { WardrobeTab, WardrobeWindow } from './WardrobeWindow';
 
 interface SpeechBubbleData {
@@ -89,9 +88,8 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
   onGainBond,
 }) => {
   const isElectron = Boolean(window.selenaAPI?.isElectron);
-  const stageRef = useRef<HTMLDivElement>(null);
-  const controllerRef = useRef<SelenaSceneController | null>(null);
-  const action2DTimerRef = useRef<number | null>(null);
+  const stageRef = useRef<PetStageHandle | null>(null);
+  const actionTimerRef = useRef<number | null>(null);
 
   const [wheelOpen, setWheelOpen] = useState(false);
   const [musicOpen, setMusicOpen] = useState(false);
@@ -105,8 +103,10 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
   const [checkerBackdrop, setCheckerBackdrop] = useState(false);
   const [asleepBanner, setAsleepBanner] = useState(false);
   const [failed3DCoatingId, setFailed3DCoatingId] = useState<string | null>(null);
-  const [action2D, setAction2D] = useState<ActionState>('idle');
-  const [walkFacing2D, setWalkFacing2D] = useState<-1 | 0 | 1>(0);
+  const [stickyError, setStickyError] = useState<string | null>(null);
+  const [hasPmxLoaded, setHasPmxLoaded] = useState(false);
+  const [stageAction, setStageActionState] = useState<ActionState>('idle');
+  const [walkFacing, setWalkFacing] = useState<-1 | 0 | 1>(0);
   const [modelStatus, setModelStatus] = useState<{ loading: boolean; error: string | null; label: string }>({
     loading: false,
     error: null,
@@ -136,7 +136,10 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
       activeCoating.id !== 'builtin' &&
       (activeCoating.format === 'pmx' || activeCoating.format === 'vrm' || activeCoating.format === 'glb'),
   );
-  const use3DEngine = is3DCoating && failed3DCoatingId !== activeCoating?.id;
+  const use3DEngine =
+    settings.renderModePreference !== '2d' &&
+    is3DCoating &&
+    failed3DCoatingId !== activeCoating?.id;
   const custom2DImageUrl =
     !is3DCoating && activeCoating && activeCoating.id !== 'builtin' && activeCoating.format === 'sprite2d'
       ? activeCoating.modelUrl
@@ -185,31 +188,76 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
   activeCoatingIdRef.current = activeCoatingId;
   const use3DEngineRef = useRef(use3DEngine);
   use3DEngineRef.current = use3DEngine;
+  const stageActionRef = useRef(stageAction);
+  stageActionRef.current = stageAction;
 
   const setStageAction = useCallback((action: ActionState, durationMs?: number) => {
-    if (controllerRef.current) {
-      controllerRef.current.setAction(action, durationMs);
+    if (actionTimerRef.current !== null) {
+      window.clearTimeout(actionTimerRef.current);
+      actionTimerRef.current = null;
     }
-    if (action2DTimerRef.current !== null) {
-      window.clearTimeout(action2DTimerRef.current);
-      action2DTimerRef.current = null;
+    if (stageActionRef.current === action) {
+      stageRef.current?.setAction(action, durationMs);
+    } else {
+      setStageActionState(action);
     }
-    setAction2D(action);
     if (durationMs && durationMs > 0) {
-      action2DTimerRef.current = window.setTimeout(() => {
-        setAction2D((prev) => (prev === action ? 'idle' : prev));
-        action2DTimerRef.current = null;
+      actionTimerRef.current = window.setTimeout(() => {
+        setStageActionState((prev) => (prev === action ? 'idle' : prev));
+        actionTimerRef.current = null;
       }, durationMs);
     }
   }, []);
 
   useEffect(() => {
     return () => {
-      if (action2DTimerRef.current !== null) {
-        window.clearTimeout(action2DTimerRef.current);
+      if (actionTimerRef.current !== null) {
+        window.clearTimeout(actionTimerRef.current);
       }
     };
   }, []);
+
+  const handleScaleChange = useCallback(
+    (newScale: number) => {
+      if (use3DEngineRef.current) {
+        onUpdateSettings({ scale3D: newScale, modelScale: newScale });
+      } else {
+        onUpdateSettings({ scale2D: newScale, modelScale: newScale });
+      }
+    },
+    [onUpdateSettings],
+  );
+
+  const handleResetView = useCallback(() => {
+    if (use3DEngineRef.current) {
+      stageRef.current?.resetView();
+    } else {
+      onUpdateSettings({ scale2D: 1.0, modelScale: 1.0 });
+    }
+  }, [onUpdateSettings]);
+
+  const handlePointerOverModelChange = useCallback(
+    (isOver: boolean) => {
+      overModelRef.current = isOver;
+      if (isOver) setDockVisible(true);
+      syncElectronHitTest();
+    },
+    [syncElectronHitTest],
+  );
+
+  const handleFallbackTo2D = useCallback((errMsg: string) => {
+    setFailed3DCoatingId(activeCoatingIdRef.current);
+    setStickyError(errMsg);
+    setHasPmxLoaded(false);
+    setModelStatus({
+      loading: false,
+      error: errMsg,
+      label: `${ALL_FORMS[activeFormIdRef.current].shortName} · 纯 2D 精绘立绘`,
+    });
+  }, []);
+
+  const handleToggleWheel = useCallback(() => setWheelOpen((o) => !o), []);
+  const handleOpenWheel = useCallback(() => setWheelOpen(true), []);
 
   const speakOfficialLine = useCallback(
     (line: OfficialVoiceLine, event?: VoiceEventType, actionOverride?: ActionState) => {
@@ -268,58 +316,37 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Reset hover click-through flag cleanly whenever switching between 2D and 3D engines
+  // Reset hover click-through flag and reactive PMX state whenever switching between 2D and 3D engines
   useEffect(() => {
     overModelRef.current = false;
+    if (!use3DEngine) {
+      setHasPmxLoaded(false);
+    }
     syncElectronHitTest();
   }, [use3DEngine, syncElectronHitTest]);
 
-  // Clear stale 3D fallback flag when user selects a different form or coating
+  // Clear stale 3D fallback flag & sticky error when user selects a different form or coating
   useEffect(() => {
     setFailed3DCoatingId((prev) => (prev && prev !== activeCoatingId ? null : prev));
+    setStickyError(null);
   }, [settings.activeFormId, activeCoatingId]);
 
-  // Mount Three.js Scene Controller strictly when a 3D model coating is active (completely disposed in 2D mode!)
+  // Clear sticky 3D fallback error & retry guard when renderModePreference changes
   useEffect(() => {
-    if (!use3DEngine || !stageRef.current) return;
-    const ctrl = new SelenaSceneController(stageRef.current, activeFormIdRef.current, {
-      onHitZoneClick: handleHitZoneClick,
-      onDoubleClickModel: () => setWheelOpen((o) => !o),
-      onPointerOverModelChange: (isOver) => {
-        overModelRef.current = isOver;
-        if (isOver) setDockVisible(true);
-        syncElectronHitTest();
-      },
-      onScaleChange: (newScale) => onUpdateSettings({ modelScale: newScale }),
-      onModelStatusChange: (status) => setModelStatus(status),
-      onFallbackTo2D: (errMsg) => {
-        setFailed3DCoatingId(activeCoatingIdRef.current);
-        setModelStatus({
-          loading: false,
-          error: errMsg,
-          label: `${ALL_FORMS[activeFormIdRef.current].shortName} · 纯 2D 精绘立绘`,
-        });
-      },
-    });
-    controllerRef.current = ctrl;
+    if (settings.renderModePreference === '2d') {
+      setStickyError(null);
+    } else {
+      setFailed3DCoatingId(null);
+      setStickyError(null);
+    }
+  }, [settings.renderModePreference]);
 
-    return () => {
-      ctrl.dispose();
-      controllerRef.current = null;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [use3DEngine]);
-
-  // Load 3D avatar & trigger form-switch voice/greeting cleanly
+  // Trigger form-switch voice/greeting cleanly
   const prevFormRef = useRef<FormId | null>(null);
 
   useEffect(() => {
     const isFormSwitch = prevFormRef.current !== null && prevFormRef.current !== settings.activeFormId;
     prevFormRef.current = settings.activeFormId;
-
-    if (use3DEngine && controllerRef.current) {
-      void controllerRef.current.setAvatar(settings.activeFormId, activeCoating, true);
-    }
 
     if (isFormSwitch) {
       const f = ALL_FORMS[settings.activeFormId] ?? ALL_FORMS.pianissimo;
@@ -337,7 +364,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
       showBubble({ title: line.title, zh: line.zh, jp: line.jp }, 6400);
       onGainBond(3);
     }
-  }, [settings.activeFormId, activeCoatingId, activeCoating, use3DEngine, onGainBond, showBubble]);
+  }, [settings.activeFormId, onGainBond, showBubble]);
 
   // Optional scheduled companion shift (Morning Selena -> Afternoon Mélusine -> Evening/Night Draco)
   useEffect(() => {
@@ -353,40 +380,30 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
     return () => window.clearInterval(id);
   }, [settings.autoRotateShift, onSelectForm]);
 
-  // Sync performance tier, physics, scale, and audio/TTS config
+  // Sync audio & TTS config
   useEffect(() => {
-    controllerRef.current?.setPerformanceTier(settings.performanceTier);
-    controllerRef.current?.setPhysicsEnabled(settings.physicsEnabled);
-    controllerRef.current?.setModelScale(settings.modelScale);
     audioEngine.setConfig(settings.soundEnabled, settings.soundVolume, {
       ttsFallbackEnabled: settings.ttsFallbackEnabled,
       voiceLanguage: settings.voiceLanguage,
     });
   }, [
-    use3DEngine,
-    settings.performanceTier,
-    settings.physicsEnabled,
-    settings.modelScale,
     settings.soundEnabled,
     settings.soundVolume,
     settings.ttsFallbackEnabled,
     settings.voiceLanguage,
   ]);
 
-  // Sync perform & stroll actions to both engines
+  // Sync perform & stroll actions to unified PetStage
   useEffect(() => {
     if (settings.movementMode === 'stroll') {
       setStageAction('walk');
-      setWalkFacing2D(webStrollDirRef.current);
-      controllerRef.current?.setWalkDirection(webStrollDirRef.current);
+      setWalkFacing(webStrollDirRef.current);
     } else if (isPerforming || isMusicRhythm) {
       setStageAction('perform');
-      setWalkFacing2D(0);
-      controllerRef.current?.setWalkDirection(0);
+      setWalkFacing(0);
     } else {
       setStageAction('idle');
-      setWalkFacing2D(0);
-      controllerRef.current?.setWalkDirection(0);
+      setWalkFacing(0);
     }
   }, [settings.movementMode, isPerforming, isMusicRhythm, setStageAction]);
 
@@ -402,13 +419,11 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
         if (next > 30) {
           next = 30;
           webStrollDirRef.current = -1;
-          setWalkFacing2D(-1);
-          controllerRef.current?.setWalkDirection(-1);
+          setWalkFacing(-1);
         } else if (next < -30) {
           next = -30;
           webStrollDirRef.current = 1;
-          setWalkFacing2D(1);
-          controllerRef.current?.setWalkDirection(1);
+          setWalkFacing(1);
         }
         return next;
       });
@@ -435,8 +450,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
         if (target) onSelectForm(target);
       } else if (ev.type === 'stroll-direction') {
         const dir = (ev.payload as -1 | 0 | 1) ?? 0;
-        setWalkFacing2D(dir);
-        controllerRef.current?.setWalkDirection(dir);
+        setWalkFacing(dir);
         if (dir === 0) {
           setStageAction('perform', 3200);
         } else {
@@ -445,11 +459,10 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
       } else if (ev.type === 'fullscreen-sleep') {
         const sleep = Boolean(ev.payload);
         setAsleepBanner(sleep);
-        controllerRef.current?.setAsleep(sleep);
       } else if (ev.type === 'play-vmd' && typeof ev.payload === 'string') {
-        void controllerRef.current?.playVmd(ev.payload);
+        void stageRef.current?.playVmd(ev.payload);
       } else if (ev.type === 'stop-vmd') {
-        controllerRef.current?.stopVmd();
+        stageRef.current?.stopVmd();
       } else if (ev.type === 'trigger-action' && typeof ev.payload === 'string') {
         setStageAction(ev.payload as ActionState, 3600);
       } else if (ev.type === 'speak-official-line' && ev.payload && typeof ev.payload === 'object') {
@@ -472,14 +485,10 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
           7200,
         );
       } else if (ev.type === 'reset-view') {
-        if (use3DEngineRef.current && controllerRef.current) {
-          controllerRef.current.resetCamera();
-        } else {
-          onUpdateSettings({ modelScale: 1.0 });
-        }
+        handleResetView();
       }
     });
-  }, [onSelectForm, onUpdateSettings, setStageAction, showBubble, speakOfficialLine]);
+  }, [handleResetView, onSelectForm, setStageAction, showBubble, speakOfficialLine]);
 
   // Local keyboard shortcuts: Alt+Q (cycle character), Alt+Shift+C (switch class), Alt+1..4 (switch form/ascension)
   useEffect(() => {
@@ -557,17 +566,20 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
   };
 
   const handlePlayVmd = async (vmd: VmdMotionAsset) => {
-    if (use3DEngine && controllerRef.current?.hasPmxLoaded()) {
+    if (use3DEngine && hasPmxLoaded && stageRef.current) {
       try {
-        await controllerRef.current.playVmd(vmd.url);
-        showBubble({ title: 'VMD 演绎', zh: `开始演绎动作「${vmd.name}」～` });
+        const played = await stageRef.current.playVmd(vmd.url);
+        if (played) {
+          showBubble({ title: 'VMD 演绎', zh: `开始演绎动作「${vmd.name}」～` });
+          return;
+        }
       } catch (err) {
         showBubble(err instanceof Error ? err.message : 'VMD 动作加载失败');
+        return;
       }
-    } else {
-      setStageAction('perform', 4500);
-      showBubble({ title: '即兴演绎', zh: '当前为纯 2D 精绘立绘模式；导入 .pmx 模型后即可完整演绎 .vmd 3D 动作哦。' });
     }
+    setStageAction('perform', 4500);
+    showBubble({ title: '即兴演绎', zh: '当前为纯 2D 精绘立绘模式；导入 .pmx 模型后即可完整演绎 .vmd 3D 动作哦。' });
   };
 
   const enterUi = () => {
@@ -604,7 +616,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
               <Sparkles className="w-4 h-4 shrink-0" style={{ color: activeForm.theme.primary }} />
               <div>
                 <div className="font-serif text-xs font-semibold opera-glow-text leading-none">
-                  星穹回响 v2.1 · 三角色全形态舞台
+                  星穹回响 v2.2 · 三角色全形态舞台
                 </div>
                 <div className="text-[10px] text-white/55 mt-0.5 truncate max-w-[220px]">
                   {modelStatus.label || `${activeForm.fullName} · ${activeForm.instrumentName}`}
@@ -763,46 +775,46 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
         </div>
       )}
 
-      {/* Isolated Stage Viewport: Pure 2D SpriteStage2D vs. 3D Three.js WebGL */}
+      {/* Unified Stage Viewport: Pure 2D SpriteStage2D vs. Lazy-Loaded 3D Stage3D */}
       <div
         className="absolute inset-0 transition-transform duration-75"
         style={{
           transform: !isElectron && settings.movementMode === 'stroll' ? `translateX(${webStrollX}vw)` : undefined,
         }}
       >
-        {use3DEngine ? (
-          <div ref={stageRef} className="w-full h-full" data-render-mode="three-3d" />
-        ) : (
-          <SpriteStage2D
-            formId={settings.activeFormId}
-            customImageUrl={custom2DImageUrl}
-            action={action2D}
-            walkFacing={walkFacing2D}
-            modelScale={settings.modelScale}
-            performanceTier={settings.performanceTier}
-            asleep={asleepBanner}
-            isElectron={isElectron}
-            checkerBackdrop={checkerBackdrop}
-            onHitZoneClick={handleHitZoneClick}
-            onDoubleClickModel={() => setWheelOpen((o) => !o)}
-            onOpenWheel={() => setWheelOpen(true)}
-            onPointerOverModelChange={(isOver) => {
-              overModelRef.current = isOver;
-              if (isOver) setDockVisible(true);
-              syncElectronHitTest();
-            }}
-            onScaleChange={(newScale) => onUpdateSettings({ modelScale: newScale })}
-            onModelStatusChange={(status) => setModelStatus(status)}
-            onCustomImageFailed={(errMsg) => {
-              setModelStatus({
-                loading: false,
-                error: `${errMsg}，已切回内置纯 2D 精绘立绘`,
-                label: `${activeForm.shortName} · 纯 2D 精绘立绘`,
-              });
-              onSelectCoating(settings.activeFormId, 'builtin');
-            }}
-          />
-        )}
+        <PetStage
+          ref={stageRef}
+          formId={settings.activeFormId}
+          coating={activeCoating}
+          use3DEngine={use3DEngine}
+          custom2DImageUrl={custom2DImageUrl}
+          action={stageAction}
+          walkFacing={walkFacing}
+          scale2D={settings.scale2D}
+          scale3D={settings.scale3D}
+          performanceTier={settings.performanceTier}
+          physicsEnabled={settings.physicsEnabled}
+          asleep={asleepBanner}
+          isElectron={isElectron}
+          checkerBackdrop={checkerBackdrop}
+          stickyError={stickyError}
+          onHitZoneClick={handleHitZoneClick}
+          onDoubleClickModel={handleToggleWheel}
+          onOpenWheel={handleOpenWheel}
+          onPointerOverModelChange={handlePointerOverModelChange}
+          onScaleChange={handleScaleChange}
+          onModelStatusChange={setModelStatus}
+          onPmxLoadedChange={setHasPmxLoaded}
+          onFallbackTo2D={handleFallbackTo2D}
+          onCustomImageFailed={(errMsg) => {
+            setModelStatus({
+              loading: false,
+              error: `${errMsg}，已切回内置纯 2D 精绘立绘`,
+              label: `${activeForm.shortName} · 纯 2D 精绘立绘`,
+            });
+            onSelectCoating(settings.activeFormId, 'builtin');
+          }}
+        />
       </div>
 
       {/* Official Voice Speech Bubble (kept clear of character face & expressions) */}
@@ -855,6 +867,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
         <div
           onClick={() => {
             if (modelStatus.error) {
+              setStickyError(null);
               setModelStatus((prev) => ({ ...prev, error: null }));
             }
           }}
@@ -931,6 +944,35 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
             <Orbit className="w-3.5 h-3.5" />
             <span>{activeForm.shortName}</span>
           </button>
+
+          {is3DCoating && (
+            <button
+              type="button"
+              onClick={() => {
+                if (use3DEngine) {
+                  onUpdateSettings({ renderModePreference: '2d' });
+                } else {
+                  setFailed3DCoatingId(null);
+                  setStickyError(null);
+                  if (settings.renderModePreference === '2d') {
+                    onUpdateSettings({ renderModePreference: 'auto' });
+                  }
+                }
+              }}
+              title={
+                use3DEngine
+                  ? '当前 3D 引擎 · 点击切回纯 2D 立绘（保留当前 3D 涂装）'
+                  : '当前纯 2D 立绘 · 点击启用当前 3D 涂装'
+              }
+              className={`px-2 py-1 rounded-full text-[11px] font-mono font-semibold tracking-tight border transition ${
+                use3DEngine
+                  ? 'bg-white/20 border-white/30 text-white'
+                  : 'bg-white/5 border-white/15 text-white/75 hover:bg-white/15 hover:text-white'
+              }`}
+            >
+              {use3DEngine ? '3D' : '2D'}
+            </button>
+          )}
 
           <button
             type="button"
@@ -1016,14 +1058,8 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
 
           <button
             type="button"
-            onClick={() => {
-              if (use3DEngine && controllerRef.current) {
-                controllerRef.current.resetCamera();
-              } else {
-                onUpdateSettings({ modelScale: 1.0 });
-              }
-            }}
-            title={use3DEngine ? '回正视角' : '重置缩放 100%'}
+            onClick={handleResetView}
+            title={use3DEngine ? '回正 3D 视角' : '重置缩放 100%'}
             className="p-2 rounded-full text-white/60 hover:bg-white/10 hover:text-white transition"
           >
             <Compass className="w-3.5 h-3.5" />
@@ -1059,7 +1095,8 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
           coatings={coatings}
           vmds={vmds}
           voices={voices}
-          hasPmxLoaded={use3DEngine && (controllerRef.current?.hasPmxLoaded() ?? false)}
+          is3DMode={use3DEngine}
+          hasPmxLoaded={use3DEngine && hasPmxLoaded}
           onSelectForm={onSelectForm}
           onSelectCoating={onSelectCoating}
           onAddCoating={onAddCoating}
@@ -1067,7 +1104,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
           onAddVmd={onAddVmd}
           onDeleteVmd={onDeleteVmd}
           onPlayVmd={handlePlayVmd}
-          onStopVmd={() => controllerRef.current?.stopVmd()}
+          onStopVmd={() => stageRef.current?.stopVmd()}
           onTriggerAction={(action) => {
             setWardrobeOpen(false);
             setStageAction(action, action === 'idle' ? undefined : 4200);
@@ -1082,13 +1119,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
           onAddVoicesBatch={onAddVoicesBatch}
           onDeleteVoice={onDeleteVoice}
           onUpdateSettings={onUpdateSettings}
-          onResetView={() => {
-            if (use3DEngine && controllerRef.current) {
-              controllerRef.current.resetCamera();
-            } else {
-              onUpdateSettings({ modelScale: 1.0 });
-            }
-          }}
+          onResetView={handleResetView}
           onClose={() => setWardrobeOpen(false)}
         />
       )}

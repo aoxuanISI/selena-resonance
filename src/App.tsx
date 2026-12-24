@@ -231,6 +231,11 @@ export const App: React.FC = () => {
   if (isWardrobeWindow) {
     const activeCoatingId = settings.activeCoatingByForm[settings.activeFormId];
     const activeCoating = coatings.find((c) => c.id === activeCoatingId);
+    const is3DCoating = Boolean(
+      activeCoating &&
+        (activeCoating.format === 'pmx' || activeCoating.format === 'vrm' || activeCoating.format === 'glb'),
+    );
+    const is3DMode = settings.renderModePreference !== '2d' && is3DCoating;
     return (
       <WardrobeWindow
         standalone
@@ -240,7 +245,8 @@ export const App: React.FC = () => {
         coatings={coatings}
         vmds={vmds}
         voices={voices}
-        hasPmxLoaded={activeCoating?.format === 'pmx'}
+        is3DMode={is3DMode}
+        hasPmxLoaded={is3DMode && activeCoating?.format === 'pmx'}
         onSelectForm={handleSelectForm}
         onSelectCoating={handleSelectCoating}
         onAddCoating={handleAddCoating}
