@@ -157,7 +157,7 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
   formId,
   customImageUrl,
   action,
-  walkFacing,
+  walkFacing: _walkFacing,
   modelScale,
   performanceTier,
   asleep,
@@ -184,13 +184,6 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
   const [activeLayer, setActiveLayer] = useState<LoadedSpriteLayer | null>(null);
   const [prevLayer, setPrevLayer] = useState<LoadedSpriteLayer | null>(null);
   const [activeEntered, setActiveEntered] = useState(true);
-
-  // Smooth 0.15s fade-flip for stroll direction changes (never squashes through scaleX=0)
-  const [shownFlip, setShownFlip] = useState<1 | -1>(walkFacing === -1 ? -1 : 1);
-  const [flipOpacity, setFlipOpacity] = useState(1);
-  const flipTimerRef = useRef<number | null>(null);
-  const shownFlipRef = useRef<1 | -1>(walkFacing === -1 ? -1 : 1);
-  shownFlipRef.current = shownFlip;
 
   // Refs synced for the RAF loop & pointer handlers without forcing re-renders
   const activeLayerRef = useRef<LoadedSpriteLayer | null>(null);
@@ -285,7 +278,7 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
     (layer: LoadedSpriteLayer | null, sw: number, sh: number) => {
       if (!layer) return { width: 0, height: 0, bottomOffset: 0 };
       const topPad = isElectron ? 12 : 76;
-      const bottomPad = isElectron ? 16 : 68;
+      const bottomPad = isElectron ? 18 : 68;
       const sidePad = isElectron ? 10 : 32;
       const availW = Math.max(120, sw - sidePad * 2);
       const availH = Math.max(120, sh - topPad - bottomPad);
@@ -293,11 +286,14 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
       const maxW = availW * 0.94;
       const height = Math.min(maxH, maxW / Math.max(0.35, layer.aspect));
       const width = height * layer.aspect;
-      const bottomOffset = layer.isFloating
-        ? bottomPad + Math.round(availH * 0.03)
-        : layer.isHalfBody
-          ? bottomPad
-          : bottomPad;
+      let bottomOffset = bottomPad;
+      if (layer.isFloating) {
+        bottomOffset = bottomPad + Math.round(availH * 0.04);
+      } else if (layer.isHalfBody && isElectron) {
+        // Keep half-body legless illustrations gracefully centered above the 52px bottom hover dock
+        const maxBottom = Math.max(bottomPad, Math.floor(sh - topPad - height));
+        bottomOffset = Math.min(maxBottom, Math.max(58, Math.round((sh - height) * 0.36)));
+      }
       return { width, height, bottomOffset };
     },
     [isElectron],
@@ -450,23 +446,6 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
       });
   }, [formId, customImageUrl, resetEmotesForForm, spawnBurst]);
 
-  // Smooth fade-flip when stroll walking direction changes (0.15s total, zero squash!)
-  useEffect(() => {
-    const desiredFlip: 1 | -1 = walkFacing === -1 ? -1 : 1;
-    if (desiredFlip === shownFlipRef.current) return;
-    if (flipTimerRef.current !== null) {
-      window.clearTimeout(flipTimerRef.current);
-      flipTimerRef.current = null;
-    }
-    setFlipOpacity(0);
-    flipTimerRef.current = window.setTimeout(() => {
-      setShownFlip(desiredFlip);
-      shownFlipRef.current = desiredFlip;
-      setFlipOpacity(1);
-      flipTimerRef.current = null;
-    }, 75);
-  }, [walkFacing]);
-
   // Spawn soft localized sparkle when entering pat or perform action
   useEffect(() => {
     if (action === 'pat' || action === 'perform') {
@@ -478,7 +457,7 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
         const sr = el?.getBoundingClientRect();
         const anchor = activeLayerRef.current?.faceAnchor;
         if (box && sr) {
-          const u = anchor ? (shownFlipRef.current === -1 ? 1 - anchor.u : anchor.u) : 0.5;
+          const u = anchor ? anchor.u : 0.5;
           const v = anchor ? anchor.v : 0.78;
           spawnBurst(formId, 9, {
             x: box.left - sr.left + u * box.width,
@@ -493,7 +472,6 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
   useEffect(() => {
     return () => {
       if (prevClearTimerRef.current !== null) window.clearTimeout(prevClearTimerRef.current);
-      if (flipTimerRef.current !== null) window.clearTimeout(flipTimerRef.current);
       if (enterRafRef.current !== null) cancelAnimationFrame(enterRafRef.current);
       if (isOverModelRef.current) {
         isOverModelRef.current = false;
@@ -700,7 +678,7 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
       // (d) Floating hearts & character glyphs anchored to the actual face coordinates
       if (box) {
         const anchor = layer?.faceAnchor;
-        const u = anchor ? (shownFlipRef.current === -1 ? 1 - anchor.u : anchor.u) : 0.5;
+        const u = anchor ? anchor.u : 0.5;
         const v = anchor ? anchor.v : 0.8;
         const headX = box.left - sr.left + u * box.width;
         const headY = box.top - sr.top + (1 - v) * box.height;
@@ -749,11 +727,10 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
     const rect = box.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return { hit: false, zone: 'body' };
 
-    const rawU = (clientX - rect.left) / rect.width;
+    const u = (clientX - rect.left) / rect.width;
     const v = 1 - (clientY - rect.top) / rect.height;
-    if (rawU < 0 || rawU > 1 || v < 0 || v > 1) return { hit: false, zone: 'body' };
+    if (u < 0 || u > 1 || v < 0 || v > 1) return { hit: false, zone: 'body' };
 
-    const u = shownFlipRef.current === -1 ? 1 - rawU : rawU;
     if (!isSpriteOpaqueAtUV(layer.alphaGrid, u, v)) {
       return { hit: false, zone: 'body' };
     }
@@ -956,7 +933,7 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
             width: `${prevRect.width}px`,
             height: `${prevRect.height}px`,
             bottom: `${prevRect.bottomOffset}px`,
-            transform: `translateX(-50%) scale(${visualScale}) scaleX(${shownFlip})`,
+            transform: `translateX(-50%) scale(${visualScale})`,
             transformOrigin: 'center bottom',
           }}
         >
@@ -969,7 +946,7 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
         </div>
       )}
 
-      {/* Active pure 2D sprite box — strict bottom-center anchoring, zero 3D perspective/tilt/warp */}
+      {/* Active pure 2D sprite box — strict bottom-center anchoring, zero 3D perspective/tilt/warp/stroll */}
       {activeLayer && (
         <div
           ref={imgBoxRef}
@@ -978,14 +955,10 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
             width: `${activeRect.width}px`,
             height: `${activeRect.height}px`,
             bottom: `${activeRect.bottomOffset}px`,
-            transform: `translateX(-50%) scale(${visualScale}) scaleX(${shownFlip})`,
+            transform: `translateX(-50%) scale(${visualScale})`,
             transformOrigin: 'center bottom',
-            opacity: activeEntered ? flipOpacity : 0,
-            transition: flipOpacity === 0 || !activeEntered
-              ? flipOpacity === 0
-                ? 'opacity 75ms ease-in'
-                : 'none'
-              : 'opacity 280ms cubic-bezier(0.22, 1, 0.36, 1)',
+            opacity: activeEntered ? 1 : 0,
+            transition: activeEntered ? 'opacity 280ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
           }}
         >
           {/* Inner breathing box keeps base, happy, blink, & blush locked in the exact same coordinate space */}

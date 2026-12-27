@@ -26,6 +26,7 @@ import {
   OfficialVoiceLine,
   pickOfficialVoiceLine,
 } from '../core/officialVoices';
+import { HALF_BODY_FORMS } from '../core/spriteMeta';
 import { importWebModelFiles } from '../core/storage';
 import {
   ActionState,
@@ -34,6 +35,7 @@ import {
   CoatingAsset,
   FormId,
   HitZone,
+  MovementMode,
   VmdMotionAsset,
   VoiceAsset,
   VoiceEventType,
@@ -393,9 +395,17 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
     settings.voiceLanguage,
   ]);
 
-  // Sync perform & stroll actions to unified PetStage
+  // Pure 2D mode never walks: inform Electron main & auto-reset any persisted stroll state to stationed
   useEffect(() => {
-    if (settings.movementMode === 'stroll') {
+    window.selenaAPI?.setStrollAllowed?.(use3DEngine);
+    if (!use3DEngine && settings.movementMode === 'stroll') {
+      onUpdateSettings({ movementMode: 'stationed' });
+    }
+  }, [use3DEngine, settings.movementMode, onUpdateSettings]);
+
+  // Sync perform & 3D-only stroll actions to unified PetStage
+  useEffect(() => {
+    if (use3DEngine && settings.movementMode === 'stroll') {
       setStageAction('walk');
       setWalkFacing(webStrollDirRef.current);
     } else if (isPerforming || isMusicRhythm) {
@@ -405,11 +415,11 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
       setStageAction('idle');
       setWalkFacing(0);
     }
-  }, [settings.movementMode, isPerforming, isMusicRhythm, setStageAction]);
+  }, [use3DEngine, settings.movementMode, isPerforming, isMusicRhythm, setStageAction]);
 
-  // Web-preview simulated taskbar stroll motion
+  // Web-preview simulated taskbar stroll motion (strictly 3D mode only)
   useEffect(() => {
-    if (isElectron || settings.movementMode !== 'stroll') {
+    if (isElectron || !use3DEngine || settings.movementMode !== 'stroll') {
       setWebStrollX(0);
       return;
     }
@@ -429,9 +439,9 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
       });
     }, 32);
     return () => window.clearInterval(id);
-  }, [isElectron, settings.movementMode]);
+  }, [isElectron, use3DEngine, settings.movementMode]);
 
-  // Electron IPC events from Main Process (global shortcuts, tray menu, stroll turn, fullscreen auto-sleep, speak-official-line)
+  // Electron IPC events from Main Process (global shortcuts, tray menu, 3D stroll turn, fullscreen auto-sleep, speak-official-line)
   useEffect(() => {
     if (!window.selenaAPI?.isElectron) return;
     return window.selenaAPI.onMainEvent((ev) => {
@@ -448,11 +458,17 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
         const slots = getVisibleFormsForContext(activeFormIdRef.current, showHiddenRef.current);
         const target = slots[ev.payload];
         if (target) onSelectForm(target);
+      } else if (ev.type === 'movement-mode-changed' && (ev.payload === 'stationed' || ev.payload === 'stroll')) {
+        onUpdateSettings({ movementMode: ev.payload as MovementMode });
       } else if (ev.type === 'stroll-direction') {
+        if (!use3DEngineRef.current) {
+          setWalkFacing(0);
+          return;
+        }
         const dir = (ev.payload as -1 | 0 | 1) ?? 0;
         setWalkFacing(dir);
         if (dir === 0) {
-          setStageAction('perform', 3200);
+          setStageAction('idle');
         } else {
           setStageAction('walk');
         }
@@ -464,7 +480,9 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
       } else if (ev.type === 'stop-vmd') {
         stageRef.current?.stopVmd();
       } else if (ev.type === 'trigger-action' && typeof ev.payload === 'string') {
-        setStageAction(ev.payload as ActionState, 3600);
+        const act = ev.payload as ActionState;
+        if (!use3DEngineRef.current && act === 'walk') return;
+        setStageAction(act, 3600);
       } else if (ev.type === 'speak-official-line' && ev.payload && typeof ev.payload === 'object') {
         const line = ev.payload as OfficialVoiceLine;
         if (line.formId !== activeFormIdRef.current) {
@@ -488,7 +506,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
         handleResetView();
       }
     });
-  }, [handleResetView, onSelectForm, setStageAction, showBubble, speakOfficialLine]);
+  }, [handleResetView, onSelectForm, onUpdateSettings, setStageAction, showBubble, speakOfficialLine]);
 
   // Local keyboard shortcuts: Alt+Q (cycle character), Alt+Shift+C (switch class), Alt+1..4 (switch form/ascension)
   useEffect(() => {
@@ -511,6 +529,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
         const nextClassForm = getNextClassForm(activeFormIdRef.current);
         if (nextClassForm) onSelectForm(nextClassForm);
       } else if (e.altKey && e.shiftKey && e.key.toLowerCase() === 'w') {
+        if (!use3DEngine) return;
         e.preventDefault();
         onUpdateSettings({
           movementMode: settings.movementMode === 'stationed' ? 'stroll' : 'stationed',
@@ -524,7 +543,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onSelectForm, onUpdateSettings, settings.movementMode, contextForms]);
+  }, [use3DEngine, onSelectForm, onUpdateSettings, settings.movementMode, contextForms]);
 
   const openWardrobe = (initialTab: WardrobeTab = 'forms') => {
     if (window.selenaAPI?.isElectron) {
@@ -616,7 +635,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
               <Sparkles className="w-4 h-4 shrink-0" style={{ color: activeForm.theme.primary }} />
               <div>
                 <div className="font-serif text-xs font-semibold opera-glow-text leading-none">
-                  星穹回响 v2.2 · 三角色全形态舞台
+                  星穹回响 v2.2.1 · 三角色全形态舞台
                 </div>
                 <div className="text-[10px] text-white/55 mt-0.5 truncate max-w-[220px]">
                   {modelStatus.label || `${activeForm.fullName} · ${activeForm.instrumentName}`}
@@ -768,10 +787,10 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
         </header>
       )}
 
-      {/* Subtle Web Preview Taskbar Strip when Stroll Mode is enabled */}
-      {!isElectron && settings.movementMode === 'stroll' && (
+      {/* Subtle Web Preview Taskbar Strip when 3D Stroll Mode is enabled */}
+      {!isElectron && use3DEngine && settings.movementMode === 'stroll' && (
         <div className="fixed bottom-0 left-0 right-0 h-10 bg-black/50 border-t border-white/10 backdrop-blur-md z-10 flex items-center justify-center text-[11px] text-white/55 pointer-events-none">
-          Windows 任务栏巡游模拟区 · {activeChar.shortName} 正在沿桌面底部漫步
+          Windows 3D 任务栏巡游模拟区 · {activeChar.shortName} 正在沿桌面底部漫步
         </div>
       )}
 
@@ -779,7 +798,10 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
       <div
         className="absolute inset-0 transition-transform duration-75"
         style={{
-          transform: !isElectron && settings.movementMode === 'stroll' ? `translateX(${webStrollX}vw)` : undefined,
+          transform:
+            !isElectron && use3DEngine && settings.movementMode === 'stroll'
+              ? `translateX(${webStrollX}vw)`
+              : undefined,
         }}
       >
         <PetStage
@@ -825,7 +847,9 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
           onClick={() => setBubble(null)}
           className={
             isElectron
-              ? 'animate-bubble-in opera-glass pointer-events-auto cursor-pointer fixed bottom-[62px] left-1/2 z-30 w-[min(368px,94vw)] px-3 py-2 rounded-2xl flex items-start gap-2'
+              ? !use3DEngine && HALF_BODY_FORMS.has(settings.activeFormId)
+                ? 'animate-bubble-in opera-glass pointer-events-auto cursor-pointer fixed top-3 left-1/2 z-30 w-[min(368px,94vw)] px-3 py-2 rounded-2xl flex items-start gap-2'
+                : 'animate-bubble-in opera-glass pointer-events-auto cursor-pointer fixed bottom-[62px] left-1/2 z-30 w-[min(368px,94vw)] px-3 py-2 rounded-2xl flex items-start gap-2'
               : 'animate-bubble-side opera-glass pointer-events-auto cursor-pointer fixed bottom-20 left-1/2 -translate-x-1/2 md:translate-x-0 md:left-auto md:bottom-auto md:top-24 md:right-5 z-30 w-[min(320px,90vw)] px-3.5 py-2.5 rounded-2xl flex items-start gap-2.5'
           }
         >
@@ -921,28 +945,28 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
         />
       </div>
 
-      {/* Compact Hover Opera Dock */}
+      {/* Compact Hover Opera Dock (w-max whitespace-nowrap prevents vertical text wrapping in 420px Electron window) */}
       <div
         onMouseEnter={enterUi}
         onMouseLeave={leaveUi}
-        className={`fixed bottom-3 left-1/2 -translate-x-1/2 z-30 transition-all duration-300 ${
-          dockVisible || musicOpen || pomodoroOpen || wheelOpen
+        className={`fixed bottom-3 left-1/2 -translate-x-1/2 z-30 w-max max-w-[calc(100vw-12px)] transition-all duration-300 ${
+          (dockVisible || musicOpen || pomodoroOpen) && !wheelOpen
             ? 'opacity-100 translate-y-0 pointer-events-auto'
             : 'opacity-0 translate-y-2 pointer-events-none'
         }`}
       >
-        <div className="opera-glass rounded-full px-2.5 py-1.5 flex items-center gap-1">
+        <div className="opera-glass rounded-full px-2.5 py-1.5 flex items-center gap-1 whitespace-nowrap">
           <button
             type="button"
             onClick={() => setWheelOpen((o) => !o)}
-            title="形态切换轮盘 (Alt+Shift+S / 双击角色)"
-            className="px-2.5 py-1.5 rounded-full text-xs font-medium text-white flex items-center gap-1.5 transition hover:brightness-110"
+            title="形态切换轮盘 (Alt+Shift+S / 右键或双击角色)"
+            className="shrink-0 whitespace-nowrap px-2.5 py-1.5 rounded-full text-xs font-medium text-white flex items-center gap-1.5 transition hover:brightness-110"
             style={{
               background: `linear-gradient(135deg, ${activeForm.theme.glow}, ${activeForm.theme.primary})`,
             }}
           >
-            <Orbit className="w-3.5 h-3.5" />
-            <span>{activeForm.shortName}</span>
+            <Orbit className="w-3.5 h-3.5 shrink-0" />
+            <span className="whitespace-nowrap">{activeForm.shortName}</span>
           </button>
 
           {is3DCoating && (
@@ -964,7 +988,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
                   ? '当前 3D 引擎 · 点击切回纯 2D 立绘（保留当前 3D 涂装）'
                   : '当前纯 2D 立绘 · 点击启用当前 3D 涂装'
               }
-              className={`px-2 py-1 rounded-full text-[11px] font-mono font-semibold tracking-tight border transition ${
+              className={`shrink-0 whitespace-nowrap px-2 py-1 rounded-full text-[11px] font-mono font-semibold tracking-tight border transition ${
                 use3DEngine
                   ? 'bg-white/20 border-white/30 text-white'
                   : 'bg-white/5 border-white/15 text-white/75 hover:bg-white/15 hover:text-white'
@@ -986,7 +1010,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
               }
             }}
             title="专属乐器演奏姿态"
-            className={`p-2 rounded-full transition ${
+            className={`shrink-0 p-2 rounded-full transition ${
               isPerforming || isMusicRhythm
                 ? 'bg-white/20 text-white'
                 : 'text-white/75 hover:bg-white/10 hover:text-white'
@@ -995,28 +1019,30 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
             <Sparkles className="w-3.5 h-3.5" />
           </button>
 
-          <button
-            type="button"
-            onClick={() =>
-              onUpdateSettings({
-                movementMode: settings.movementMode === 'stationed' ? 'stroll' : 'stationed',
-              })
-            }
-            title={settings.movementMode === 'stroll' ? '切回桌面优雅驻留' : '开启任务栏漫步巡游 (Alt+Shift+W)'}
-            className={`p-2 rounded-full transition ${
-              settings.movementMode === 'stroll'
-                ? 'bg-white/20 text-white'
-                : 'text-white/75 hover:bg-white/10 hover:text-white'
-            }`}
-          >
-            <Footprints className="w-3.5 h-3.5" />
-          </button>
+          {use3DEngine && (
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateSettings({
+                  movementMode: settings.movementMode === 'stationed' ? 'stroll' : 'stationed',
+                })
+              }
+              title={settings.movementMode === 'stroll' ? '切回桌面优雅驻留' : '开启 3D 任务栏漫步巡游 (Alt+Shift+W)'}
+              className={`shrink-0 p-2 rounded-full transition ${
+                settings.movementMode === 'stroll'
+                  ? 'bg-white/20 text-white'
+                  : 'text-white/75 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <Footprints className="w-3.5 h-3.5" />
+            </button>
+          )}
 
           <button
             type="button"
             onClick={() => setMusicOpen((o) => !o)}
             title="音乐律动模式"
-            className={`p-2 rounded-full transition ${
+            className={`shrink-0 p-2 rounded-full transition ${
               musicOpen || isMusicRhythm
                 ? 'bg-white/20 text-white'
                 : 'text-white/75 hover:bg-white/10 hover:text-white'
@@ -1029,7 +1055,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
             type="button"
             onClick={() => setPomodoroOpen((o) => !o)}
             title="乐章番茄钟与喝水提醒"
-            className={`p-2 rounded-full transition ${
+            className={`shrink-0 p-2 rounded-full transition ${
               pomodoroOpen
                 ? 'bg-white/20 text-white'
                 : 'text-white/75 hover:bg-white/10 hover:text-white'
@@ -1042,7 +1068,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
             type="button"
             onClick={() => openWardrobe('voices')}
             title="打开官方全语音图鉴"
-            className="p-2 rounded-full text-white/75 hover:bg-white/10 hover:text-white transition"
+            className="shrink-0 p-2 rounded-full text-white/75 hover:bg-white/10 hover:text-white transition"
           >
             <Volume2 className="w-3.5 h-3.5" />
           </button>
@@ -1051,7 +1077,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
             type="button"
             onClick={() => openWardrobe('forms')}
             title="打开独立形态涂装馆（导入 PMX / VRM / 诗笺 / 隐藏形态）"
-            className="p-2 rounded-full text-white/75 hover:bg-white/10 hover:text-white transition"
+            className="shrink-0 p-2 rounded-full text-white/75 hover:bg-white/10 hover:text-white transition"
           >
             <Layers className="w-3.5 h-3.5" />
           </button>
@@ -1060,7 +1086,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
             type="button"
             onClick={handleResetView}
             title={use3DEngine ? '回正 3D 视角' : '重置缩放 100%'}
-            className="p-2 rounded-full text-white/60 hover:bg-white/10 hover:text-white transition"
+            className="shrink-0 p-2 rounded-full text-white/60 hover:bg-white/10 hover:text-white transition"
           >
             <Compass className="w-3.5 h-3.5" />
           </button>

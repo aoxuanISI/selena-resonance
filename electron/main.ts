@@ -48,9 +48,15 @@ let tray: Tray | null = null;
 let store: SelenaAssetStore;
 
 let movementMode: MovementMode = 'stationed';
+let strollAllowed = false;
 let strollTimer: NodeJS.Timeout | null = null;
 let strollDir: 1 | -1 = 1;
 let strollPauseTicks = 0;
+let strollFloatX = 0;
+let strollLockedY = 0;
+let lastAppliedStrollX = Number.NaN;
+let lastStrollTickMs = 0;
+let lastManualDragMs = 0;
 
 let autoSleepEnabled = true;
 let showHiddenForms = false;
@@ -131,6 +137,11 @@ function resizePetWindowAnchored(win: BrowserWindow, width: number, height: numb
   if (!wasResizable) win.setResizable(true);
   try {
     win.setBounds({ x: nextX, y: nextY, width: targetW, height: targetH }, false);
+    if (strollTimer) {
+      strollFloatX = nextX;
+      lastAppliedStrollX = nextX;
+      strollLockedY = Math.round(workArea.y + workArea.height - targetH + 24);
+    }
   } finally {
     if (!wasResizable) win.setResizable(false);
   }
@@ -218,27 +229,52 @@ function openWardrobeWindow(tab = 'forms') {
   });
 }
 
+function computeIs3DModeFromStore(data: ReturnType<SelenaAssetStore['loadAll']>): boolean {
+  const s = data.settings;
+  if (!s || s.renderModePreference === '2d') return false;
+  const fId = s.activeFormId ?? DEFAULT_SETTINGS.activeFormId;
+  const cId = s.activeCoatingByForm?.[fId] ?? 'builtin';
+  if (!cId || cId === 'builtin') return false;
+  const coating = data.coatings.find((c) => c.id === cId);
+  return Boolean(coating && (coating.format === 'pmx' || coating.format === 'vrm' || coating.format === 'glb'));
+}
+
 function stopStrollLoop() {
   if (strollTimer) {
     clearInterval(strollTimer);
     strollTimer = null;
   }
+  lastAppliedStrollX = Number.NaN;
   sendToWindow(petWindow, 'stroll-direction', 0);
 }
 
 function startStrollLoop() {
   stopStrollLoop();
-  if (!petWindow || petWindow.isDestroyed()) return;
+  if (!strollAllowed || !petWindow || petWindow.isDestroyed()) return;
 
-  const { workArea } = screen.getPrimaryDisplay();
-  const [, initialH] = petWindow.getSize();
-  const baseY = Math.round(workArea.y + workArea.height - initialH + 24);
-  const [curX] = petWindow.getPosition();
-  petWindow.setPosition(curX, baseY, false);
+  const initialBounds = petWindow.getBounds();
+  const { workArea } = screen.getDisplayMatching(initialBounds);
+  strollFloatX = initialBounds.x;
+  strollLockedY = Math.round(workArea.y + workArea.height - initialBounds.height + 24);
+  lastAppliedStrollX = Math.round(strollFloatX);
+  lastStrollTickMs = Date.now();
+  petWindow.setPosition(lastAppliedStrollX, strollLockedY, false);
   sendToWindow(petWindow, 'stroll-direction', strollDir);
 
+  // Authoritative float X accumulator eliminates getPosition()/setPosition() round-trip quantization jitter on 125%/150%/175% Windows DPI
   strollTimer = setInterval(() => {
-    if (!petWindow || petWindow.isDestroyed() || !petWindow.isVisible() || isSleepingForFullscreen) return;
+    if (!strollAllowed || !petWindow || petWindow.isDestroyed() || !petWindow.isVisible() || isSleepingForFullscreen) {
+      return;
+    }
+
+    const now = Date.now();
+    const dt = Math.min(0.08, Math.max(0.005, (now - lastStrollTickMs) / 1000));
+    lastStrollTickMs = now;
+
+    // Yield smoothly while user is manually dragging the 3D pet window
+    if (now - lastManualDragMs < 850) {
+      return;
+    }
 
     if (strollPauseTicks > 0) {
       strollPauseTicks -= 1;
@@ -248,12 +284,12 @@ function startStrollLoop() {
       return;
     }
 
-    const { workArea: wa } = screen.getPrimaryDisplay();
-    const [x] = petWindow.getPosition();
-    const [curW, curH] = petWindow.getSize();
+    const curBounds = petWindow.getBounds();
+    const { workArea: wa } = screen.getDisplayMatching(curBounds);
     const minX = wa.x - 40;
-    const maxX = wa.x + wa.width - curW + 40;
-    let nextX = x + strollDir * 2;
+    const maxX = wa.x + wa.width - curBounds.width + 40;
+    const speedDipPerSec = 58;
+    let nextX = strollFloatX + strollDir * speedDipPerSec * dt;
 
     if (nextX >= maxX) {
       nextX = maxX;
@@ -265,22 +301,42 @@ function startStrollLoop() {
       strollDir = 1;
       strollPauseTicks = 60;
       sendToWindow(petWindow, 'stroll-direction', 0);
-    } else if (Math.random() < 0.004) {
-      // Occasional serene musical pause along the taskbar
+    } else if (Math.random() < 0.003) {
       strollPauseTicks = 75;
       sendToWindow(petWindow, 'stroll-direction', 0);
     }
 
-    petWindow.setPosition(Math.round(nextX), Math.round(wa.y + wa.height - curH + 24), false);
-  }, 33);
+    strollFloatX = nextX;
+    const nextIntX = Math.round(strollFloatX);
+    if (nextIntX !== lastAppliedStrollX) {
+      lastAppliedStrollX = nextIntX;
+      petWindow.setPosition(nextIntX, strollLockedY, false);
+    }
+  }, 24);
 }
 
-function setMovementMode(mode: MovementMode) {
-  movementMode = mode;
-  if (mode === 'stroll') {
+function setMovementMode(mode: MovementMode, notifyRenderer = false) {
+  const effectiveMode: MovementMode = mode === 'stroll' && strollAllowed ? 'stroll' : 'stationed';
+  movementMode = effectiveMode;
+  if (effectiveMode === 'stroll') {
     startStrollLoop();
   } else {
     stopStrollLoop();
+  }
+  if (notifyRenderer) {
+    sendToWindow(petWindow, 'movement-mode-changed', effectiveMode);
+    sendToWindow(wardrobeWindow, 'movement-mode-changed', effectiveMode);
+  }
+  rebuildTrayMenu();
+}
+
+function setStrollAllowedState(allowed: boolean) {
+  const next = Boolean(allowed);
+  if (strollAllowed === next) return;
+  strollAllowed = next;
+  if (!strollAllowed && movementMode === 'stroll') {
+    setMovementMode('stationed', true);
+    return;
   }
   rebuildTrayMenu();
 }
@@ -406,8 +462,8 @@ function rebuildTrayMenu() {
     );
   }
 
-  const menu = Menu.buildFromTemplate([
-    { label: '星穹回响 v2.2 · 赛琳娜 / 妖兰 / 德拉科', enabled: false },
+  const trayItems: Electron.MenuItemConstructorOptions[] = [
+    { label: '星穹回响 v2.2.1 · 赛琳娜 / 妖兰 / 德拉科', enabled: false },
     { type: 'separator' },
     {
       label: '切换角色与形态',
@@ -434,13 +490,20 @@ function rebuildTrayMenu() {
         sendToWindow(petWindow, 'toggle-wheel');
       },
     },
-    {
-      label: movementMode === 'stroll' ? '切回桌面优雅驻留' : '开启任务栏漫步巡游 (Alt+Shift+W)',
-      click: () => setMovementMode(movementMode === 'stroll' ? 'stationed' : 'stroll'),
-    },
+  ];
+
+  // Only offer Taskbar Stroll when a true 3D model is active (never in legless/static 2D mode)
+  if (strollAllowed) {
+    trayItems.push({
+      label: movementMode === 'stroll' ? '切回桌面优雅驻留' : '开启 3D 任务栏漫步巡游 (Alt+Shift+W)',
+      click: () => setMovementMode(movementMode === 'stroll' ? 'stationed' : 'stroll', true),
+    });
+  }
+
+  trayItems.push(
     { type: 'separator' },
     {
-      label: '打开「官方全语音图鉴」（667+ 句中/日台词）',
+      label: '打开「官方全语音图鉴」（667 句中/日台词）',
       click: () => openWardrobeWindow('voices'),
     },
     {
@@ -452,6 +515,10 @@ function rebuildTrayMenu() {
       click: () => {
         if (petWindow) {
           positionPetDefault(petWindow);
+          const [rx, ry] = petWindow.getPosition();
+          strollFloatX = rx;
+          strollLockedY = ry;
+          lastAppliedStrollX = rx;
           petWindow.show();
         }
       },
@@ -466,7 +533,9 @@ function rebuildTrayMenu() {
     },
     { type: 'separator' },
     { label: '退出星穹回响桌宠', click: () => app.quit() },
-  ]);
+  );
+
+  const menu = Menu.buildFromTemplate(trayItems);
   tray.setContextMenu(menu);
 }
 
@@ -509,7 +578,8 @@ function registerShortcuts() {
   });
 
   safeRegister('Alt+Shift+W', () => {
-    setMovementMode(movementMode === 'stroll' ? 'stationed' : 'stroll');
+    if (!strollAllowed) return;
+    setMovementMode(movementMode === 'stroll' ? 'stationed' : 'stroll', true);
   });
 
   safeRegister('Alt+Shift+H', () => {
@@ -529,7 +599,13 @@ function registerIpcHandlers() {
   ipcMain.on('pet:move-by', (_e, dx: number, dy: number) => {
     if (petWindow && !petWindow.isDestroyed()) {
       const [x, y] = petWindow.getPosition();
-      petWindow.setPosition(Math.round(x + dx), Math.round(y + dy), false);
+      const nextX = Math.round(x + dx);
+      const nextY = Math.round(y + dy);
+      lastManualDragMs = Date.now();
+      strollFloatX = nextX;
+      strollLockedY = nextY;
+      lastAppliedStrollX = nextX;
+      petWindow.setPosition(nextX, nextY, false);
     }
   });
 
@@ -555,6 +631,7 @@ function registerIpcHandlers() {
   });
 
   ipcMain.on('pet:set-movement-mode', (_e, mode: MovementMode) => setMovementMode(mode));
+  ipcMain.on('pet:set-stroll-allowed', (_e, allowed: boolean) => setStrollAllowedState(allowed));
 
   ipcMain.on('app:set-launch-on-startup', (_e, enabled: boolean) => {
     app.setLoginItemSettings({ openAtLogin: enabled });
@@ -586,6 +663,7 @@ function registerIpcHandlers() {
   ipcMain.handle('store:load-all', () => store.loadAll());
   ipcMain.handle('store:save-settings', (_e, settings: AppSettings) => {
     store.saveSettings(settings);
+    setStrollAllowedState(computeIs3DModeFromStore(store.loadAll()));
   });
   ipcMain.handle('store:save-bond', (_e, bond: BondState) => {
     store.saveBond(bond);
@@ -834,19 +912,29 @@ app.whenReady().then(() => {
   autoSleepEnabled = initial.settings?.autoSleepOnFullscreen ?? true;
   showHiddenForms = initial.settings?.showHiddenForms ?? false;
   autoWatchDownloads = initial.settings?.autoWatchDownloads ?? true;
+  strollAllowed = computeIs3DModeFromStore(initial);
+
+  // If user upgraded from an older build with stroll persisted while in pure 2D mode, clear it to stationed
+  if (!strollAllowed && initial.settings?.movementMode === 'stroll') {
+    store.saveSettings({
+      ...DEFAULT_SETTINGS,
+      ...initial.settings,
+      movementMode: 'stationed',
+    } as AppSettings);
+  }
 
   registerIpcHandlers();
   createPetWindow();
 
   tray = new Tray(createTrayIcon());
-  tray.setToolTip('星穹回响 v2.2 · 赛琳娜 / 妖兰 / 德拉科 (2D/3D 桌宠)');
+  tray.setToolTip('星穹回响 v2.2.1 · 赛琳娜 / 妖兰 / 德拉科 (2D/3D 桌宠)');
   tray.on('double-click', () => {
     petWindow?.show();
     sendToWindow(petWindow, 'toggle-wheel');
   });
   rebuildTrayMenu();
 
-  if (initial.settings?.movementMode === 'stroll') {
+  if (strollAllowed && initial.settings?.movementMode === 'stroll') {
     setMovementMode('stroll');
   }
 

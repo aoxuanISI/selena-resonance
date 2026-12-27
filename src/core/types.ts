@@ -243,6 +243,7 @@ export interface SelenaElectronAPI {
   hidePetWindow: () => void;
   openExternalUrl: (url: string) => void;
   setMovementMode: (mode: MovementMode) => void;
+  setStrollAllowed: (allowed: boolean) => void;
   setLaunchOnStartup: (enabled: boolean) => void;
   setAutoSleepOnFullscreen: (enabled: boolean) => void;
   setShowHiddenForms: (show: boolean) => void;

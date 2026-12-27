@@ -499,7 +499,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
             </div>
             <div>
               <h1 className="font-serif text-base font-semibold tracking-wide opera-glow-text">
-                星穹回响 v2.2 · 形态涂装馆
+                星穹回响 v2.2.1 · 形态涂装馆
               </h1>
               <p className="text-[11px] text-white/60">
                 赛琳娜 · 妖精骑士兰斯洛特 · 德拉科 — 17 套立绘/3D涂装、{totalOfficialLines} 条中/日官方语音与羁绊典藏
@@ -1293,12 +1293,14 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
             <div className="space-y-5">
               <div>
                 <h3 className="text-xs font-semibold text-white/80 mb-2.5">内置形态演绎动作</h3>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className={`grid grid-cols-1 ${is3DMode ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-2.5`}>
                   {[
                     { action: 'idle' as ActionState, title: '优雅待机', desc: '原地柔和呼吸与眨眼（3D 含视线跟随）' },
                     { action: 'perform' as ActionState, title: '专属乐器演奏', desc: '乐韵律动与流光特效' },
-                    { action: 'pat' as ActionState, title: '摸头回应', desc: '弹性欢欣与官方语音' },
-                    { action: 'walk' as ActionState, title: '轻盈漫步', desc: '任务栏巡游步态展示' },
+                    { action: 'pat' as ActionState, title: '摸头回应', desc: '害羞微笑与官方语音' },
+                    ...(is3DMode
+                      ? [{ action: 'walk' as ActionState, title: '轻盈漫步 (3D)', desc: '3D 模型任务栏巡游步态展示' }]
+                      : []),
                   ].map((item) => (
                     <button
                       key={item.action}
@@ -1746,17 +1748,23 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                     />
                   </div>
                   <div className="flex items-center justify-between gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateSettings({
-                          movementMode: settings.movementMode === 'stationed' ? 'stroll' : 'stationed',
-                        })
-                      }
-                      className="flex-1 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs text-white transition"
-                    >
-                      当前：{settings.movementMode === 'stationed' ? '桌面优雅驻留' : '任务栏自主巡游'}
-                    </button>
+                    {is3DMode ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateSettings({
+                            movementMode: settings.movementMode === 'stationed' ? 'stroll' : 'stationed',
+                          })
+                        }
+                        className="flex-1 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs text-white transition"
+                      >
+                        当前：{settings.movementMode === 'stationed' ? '桌面优雅驻留' : '3D 任务栏自主巡游'}
+                      </button>
+                    ) : (
+                      <div className="flex-1 py-1.5 px-3 rounded-xl bg-black/25 border border-white/10 text-[11px] text-white/60">
+                        纯 2D 模式：安静驻留于摆放位置（左键自由拖动）
+                      </div>
+                    )}
                     {onResetView && (
                       <button
                         type="button"
@@ -1778,7 +1786,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                     ['Alt + Shift + C', '切换当前角色职阶（Lancer↔Ruler / Beast↔AE）'],
                     ['Alt + 1 ~ 4', '直切当前角色与职阶的各再临 / 形态'],
                     ['Alt + Shift + S', '唤出 / 关闭 三层环形切换轮盘'],
-                    ['Alt + Shift + W', '切换 桌面驻留 / 任务栏巡游模式'],
+                    ...(is3DMode ? [['Alt + Shift + W', '切换 3D 桌面驻留 / 任务栏巡游模式']] : []),
                     ['Alt + Shift + H', '老板键：一键隐身 / 重新唤醒'],
                     ['左键拖拽 / 滚轮', '拖动桌宠位置 / 缩放角色体型'],
                     ['右键 / 双击', '2D 开轮盘 · 3D 拖拽旋转 / 双击开轮盘'],

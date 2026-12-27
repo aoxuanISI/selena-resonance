@@ -35,6 +35,9 @@ const api: SelenaElectronAPI = {
   setMovementMode: (mode: MovementMode) => {
     ipcRenderer.send('pet:set-movement-mode', mode);
   },
+  setStrollAllowed: (allowed: boolean) => {
+    ipcRenderer.send('pet:set-stroll-allowed', allowed);
+  },
   setLaunchOnStartup: (enabled: boolean) => {
     ipcRenderer.send('app:set-launch-on-startup', enabled);
   },
