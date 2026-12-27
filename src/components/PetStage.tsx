@@ -1,5 +1,5 @@
 import React, { forwardRef, Suspense, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
-import { ActionState, CoatingAsset, FormId, HitZone, PerformanceTier } from '../core/types';
+import { ActionState, CoatingAsset, FormId, HitZone, PerformanceTier, Sprite2DVariant } from '../core/types';
 import { SpriteStage2D } from './SpriteStage2D';
 import type { Stage3DHandle } from './Stage3D';
 
@@ -9,6 +9,7 @@ export interface PetStageProps {
   formId: FormId;
   coating: CoatingAsset | null;
   use3DEngine: boolean;
+  sprite2DVariant?: Sprite2DVariant;
   custom2DImageUrl?: string;
   action: ActionState;
   walkFacing: -1 | 0 | 1;
@@ -79,6 +80,7 @@ export const PetStage = forwardRef<PetStageHandle, PetStageProps>(
       formId,
       coating,
       use3DEngine,
+      sprite2DVariant,
       custom2DImageUrl,
       action,
       walkFacing,
@@ -226,6 +228,7 @@ export const PetStage = forwardRef<PetStageHandle, PetStageProps>(
     return (
       <SpriteStage2D
         formId={formId}
+        sprite2DVariant={sprite2DVariant}
         customImageUrl={custom2DImageUrl}
         action={action}
         walkFacing={walkFacing}

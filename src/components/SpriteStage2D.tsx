@@ -6,16 +6,20 @@ import {
   extractSpriteAlphaGrid,
   FLOATING_FORMS,
   FORM_FACE_ANCHORS,
-  FORMS_WITH_HAPPY_SPRITE,
+  FULLBODY_FACE_ANCHORS,
   HALF_BODY_FORMS,
+  isFullbodyActive,
   isSpriteOpaqueAtUV,
+  resolveHappySpriteUrl,
+  resolveSpriteUrl,
   SpriteAlphaGrid,
   SpriteFaceAnchor,
 } from '../core/spriteMeta';
-import { ActionState, FormId, HitZone, PerformanceTier } from '../core/types';
+import { ActionState, FormId, HitZone, PerformanceTier, Sprite2DVariant } from '../core/types';
 
 export interface SpriteStage2DProps {
   formId: FormId;
+  sprite2DVariant?: Sprite2DVariant;
   customImageUrl?: string;
   action: ActionState;
   walkFacing: -1 | 0 | 1;
@@ -155,6 +159,7 @@ function drawPetal(ctx: CanvasRenderingContext2D, r: number) {
  */
 export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
   formId,
+  sprite2DVariant = 'fullbody',
   customImageUrl,
   action,
   walkFacing: _walkFacing,
@@ -220,9 +225,13 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
     onCustomImageFailed,
   };
 
-  // Animation state refs
+  // Animation & grounded micro-physics state refs
   const happyMixRef = useRef(0);
   const blushOpacityRef = useRef(0);
+  const bounceAmpRef = useRef(0);
+  const bouncePhaseRef = useRef(0);
+  const prevActionRef = useRef<ActionState>(action);
+  const swayAngleRef = useRef(0);
   const eqSmoothRef = useRef<Float32Array>(new Float32Array(24));
   const ambientOrbsRef = useRef<AmbientOrb[]>([]);
   const burstsRef = useRef<BurstParticle2D[]>([]);
@@ -368,9 +377,9 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
   useEffect(() => {
     const nonce = ++loadNonceRef.current;
     const form = SELENA_FORMS[formId];
-    const spriteUrl = customImageUrl || `./sprites/${formId}.webp`;
-    const shouldLoadHappy = !customImageUrl && FORMS_WITH_HAPPY_SPRITE.has(formId);
-    const happyUrl = shouldLoadHappy ? `./sprites/${formId}_happy.webp` : null;
+    const fullbodyActive = !customImageUrl && isFullbodyActive(formId, sprite2DVariant);
+    const spriteUrl = customImageUrl || resolveSpriteUrl(formId, sprite2DVariant);
+    const happyUrl = customImageUrl ? null : resolveHappySpriteUrl(formId, sprite2DVariant);
     const key = `${formId}::${spriteUrl}`;
 
     callbacksRef.current.onModelStatusChange?.({
@@ -393,14 +402,20 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
           spriteUrl,
           happyUrl: happyImg ? happyUrl : null,
           aspect,
-          isHalfBody: !customImageUrl && HALF_BODY_FORMS.has(formId),
-          isFloating: !customImageUrl && FLOATING_FORMS.has(formId),
-          faceAnchor: customImageUrl ? null : FORM_FACE_ANCHORS[formId],
+          isHalfBody: !customImageUrl && !fullbodyActive && HALF_BODY_FORMS.has(formId),
+          isFloating: !customImageUrl && !fullbodyActive && FLOATING_FORMS.has(formId),
+          faceAnchor: customImageUrl
+            ? null
+            : fullbodyActive
+              ? (FULLBODY_FACE_ANCHORS[formId] ?? FORM_FACE_ANCHORS[formId])
+              : FORM_FACE_ANCHORS[formId],
           alphaGrid: extractSpriteAlphaGrid(img),
         };
 
         happyMixRef.current = 0;
         blushOpacityRef.current = 0;
+        bounceAmpRef.current = 0;
+        swayAngleRef.current = 0;
         resetEmotesForForm(formId);
 
         setActiveLayer((current) => {
@@ -428,7 +443,7 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
         callbacksRef.current.onModelStatusChange?.({
           loading: false,
           error: null,
-          label: `${form.shortName} · 纯 2D 精绘立绘`,
+          label: fullbodyActive ? `${form.shortName} · 2D 官方全身立绘` : `${form.shortName} · 纯 2D 精绘立绘`,
         });
       })
       .catch((err) => {
@@ -444,7 +459,7 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
           label: `${form.shortName} · 立绘加载失败`,
         });
       });
-  }, [formId, customImageUrl, resetEmotesForForm, spawnBurst]);
+  }, [formId, sprite2DVariant, customImageUrl, resetEmotesForForm, spawnBurst]);
 
   // Spawn soft localized sparkle when entering pat or perform action
   useEffect(() => {
@@ -506,12 +521,40 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
       const spectrum = audioEngine.getSpectrum();
       const musicEnergy = spectrum.energy;
 
-      // 1. Ultra-gentle in-place breathing (pure 2D, bottom-center anchored, zero tilt/drift!)
+      // 1. Ultra-gentle in-place breathing + Phase 3A foot-anchored micro-physics (zero horizontal drift/jitter!)
+      if (act !== prevActionRef.current) {
+        if (
+          (act === 'pat' || act === 'greet') &&
+          layer &&
+          !layer.isHalfBody &&
+          !layer.isFloating
+        ) {
+          bounceAmpRef.current = act === 'pat' ? 0.022 : 0.014;
+          bouncePhaseRef.current = 0;
+        }
+        prevActionRef.current = act;
+      }
+
+      if (bounceAmpRef.current > 0.0004) {
+        bounceAmpRef.current *= Math.exp(-dt * 5.2);
+        bouncePhaseRef.current += dt * 16.5;
+      } else {
+        bounceAmpRef.current = 0;
+      }
+
+      const grounded = Boolean(layer && !layer.isHalfBody && !layer.isFloating);
+      const elastic = grounded ? bounceAmpRef.current * Math.sin(bouncePhaseRef.current) : 0;
+      const targetSway =
+        grounded && (act === 'perform' || musicEnergy > 0.05)
+          ? Math.sin(elapsed * 2.6) * (0.45 + Math.min(0.55, musicEnergy * 1.1))
+          : 0;
+      swayAngleRef.current += (targetSway - swayAngleRef.current) * 0.12;
+
       if (breatheWrapRef.current) {
         const breath = Math.sin(elapsed * 2.05);
-        const sy = 1 + breath * 0.005;
-        const sx = 1 + breath * 0.002;
-        breatheWrapRef.current.style.transform = `scale(${sx.toFixed(5)}, ${sy.toFixed(5)})`;
+        const sy = 1 + breath * 0.005 + elastic;
+        const sx = 1 + breath * 0.002 - elastic * 0.45;
+        breatheWrapRef.current.style.transform = `scale(${sx.toFixed(5)}, ${sy.toFixed(5)}) rotate(${swayAngleRef.current.toFixed(3)}deg)`;
       }
 
       // 2. Smooth expression crossfade + tight feathered eye blink
@@ -961,6 +1004,20 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
             transition: activeEntered ? 'opacity 280ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
           }}
         >
+          {/* Soft ground contact shadow for grounded full-body 2D sprites */}
+          {!activeLayer.isHalfBody && !activeLayer.isFloating && (
+            <div
+              className="absolute left-1/2 -bottom-1 -translate-x-1/2 pointer-events-none rounded-full"
+              style={{
+                width: '56%',
+                height: '12px',
+                background:
+                  'radial-gradient(ellipse at center, rgba(6,8,18,0.44) 0%, rgba(6,8,18,0.16) 52%, rgba(6,8,18,0) 78%)',
+                filter: 'blur(2px)',
+              }}
+            />
+          )}
+
           {/* Inner breathing box keeps base, happy, blink, & blush locked in the exact same coordinate space */}
           <div
             ref={breatheWrapRef}

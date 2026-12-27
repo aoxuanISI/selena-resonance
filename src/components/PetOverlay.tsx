@@ -26,7 +26,12 @@ import {
   OfficialVoiceLine,
   pickOfficialVoiceLine,
 } from '../core/officialVoices';
-import { HALF_BODY_FORMS } from '../core/spriteMeta';
+import {
+  FORMS_WITH_FULLBODY_SPRITE,
+  HALF_BODY_FORMS,
+  isFullbodyActive,
+  resolveEffectiveSprite2DVariant,
+} from '../core/spriteMeta';
 import { importWebModelFiles } from '../core/storage';
 import {
   ActionState,
@@ -146,6 +151,14 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
     !is3DCoating && activeCoating && activeCoating.id !== 'builtin' && activeCoating.format === 'sprite2d'
       ? activeCoating.modelUrl
       : undefined;
+  const effective2DVariant = resolveEffectiveSprite2DVariant(
+    settings.activeFormId,
+    settings.sprite2DVariant,
+    settings.sprite2DVariantByForm,
+  );
+  const hasFullbodyVariant = FORMS_WITH_FULLBODY_SPRITE.has(settings.activeFormId);
+  const fullbodyActive =
+    !use3DEngine && !custom2DImageUrl && isFullbodyActive(settings.activeFormId, effective2DVariant);
 
   const syncElectronHitTest = useCallback(() => {
     if (!window.selenaAPI?.isElectron) return;
@@ -635,7 +648,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
               <Sparkles className="w-4 h-4 shrink-0" style={{ color: activeForm.theme.primary }} />
               <div>
                 <div className="font-serif text-xs font-semibold opera-glow-text leading-none">
-                  星穹回响 v2.2.1 · 三角色全形态舞台
+                  星穹回响 v{__APP_VERSION__} · 三角色全形态舞台
                 </div>
                 <div className="text-[10px] text-white/55 mt-0.5 truncate max-w-[220px]">
                   {modelStatus.label || `${activeForm.fullName} · ${activeForm.instrumentName}`}
@@ -809,6 +822,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
           formId={settings.activeFormId}
           coating={activeCoating}
           use3DEngine={use3DEngine}
+          sprite2DVariant={effective2DVariant}
           custom2DImageUrl={custom2DImageUrl}
           action={stageAction}
           walkFacing={walkFacing}
@@ -847,7 +861,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
           onClick={() => setBubble(null)}
           className={
             isElectron
-              ? !use3DEngine && HALF_BODY_FORMS.has(settings.activeFormId)
+              ? !use3DEngine && !fullbodyActive && HALF_BODY_FORMS.has(settings.activeFormId)
                 ? 'animate-bubble-in opera-glass pointer-events-auto cursor-pointer fixed top-3 left-1/2 z-30 w-[min(368px,94vw)] px-3 py-2 rounded-2xl flex items-start gap-2'
                 : 'animate-bubble-in opera-glass pointer-events-auto cursor-pointer fixed bottom-[62px] left-1/2 z-30 w-[min(368px,94vw)] px-3 py-2 rounded-2xl flex items-start gap-2'
               : 'animate-bubble-side opera-glass pointer-events-auto cursor-pointer fixed bottom-20 left-1/2 -translate-x-1/2 md:translate-x-0 md:left-auto md:bottom-auto md:top-24 md:right-5 z-30 w-[min(320px,90vw)] px-3.5 py-2.5 rounded-2xl flex items-start gap-2.5'
@@ -968,6 +982,33 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
             <Orbit className="w-3.5 h-3.5 shrink-0" />
             <span className="whitespace-nowrap">{activeForm.shortName}</span>
           </button>
+
+          {!use3DEngine && !custom2DImageUrl && hasFullbodyVariant && (
+            <button
+              type="button"
+              onClick={() => {
+                const nextVariant = fullbodyActive ? 'portrait' : 'fullbody';
+                onUpdateSettings({
+                  sprite2DVariantByForm: {
+                    ...settings.sprite2DVariantByForm,
+                    [settings.activeFormId]: nextVariant,
+                  },
+                });
+              }}
+              title={
+                fullbodyActive
+                  ? '当前 2D 官方全身立绘 · 点击切换为近景半身立绘（按形态独立记忆）'
+                  : '当前 2D 近景半身立绘 · 点击切换为官方全身立绘（按形态独立记忆）'
+              }
+              className={`shrink-0 whitespace-nowrap px-2 py-1 rounded-full text-[11px] font-medium border transition ${
+                fullbodyActive
+                  ? 'bg-white/20 border-white/30 text-white'
+                  : 'bg-white/5 border-white/15 text-white/75 hover:bg-white/15 hover:text-white'
+              }`}
+            >
+              {fullbodyActive ? '全身' : '立绘'}
+            </button>
+          )}
 
           {is3DCoating && (
             <button

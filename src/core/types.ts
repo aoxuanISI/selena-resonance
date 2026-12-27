@@ -28,6 +28,8 @@ export type ModelFormat = 'sprite2d' | 'pmx' | 'vrm' | 'glb';
 
 export type RenderModePreference = 'auto' | '2d' | '3d';
 
+export type Sprite2DVariant = 'portrait' | 'fullbody';
+
 export type PerformanceTier = 'high' | 'balanced' | 'eco';
 
 export type MovementMode = 'stationed' | 'stroll';
@@ -194,6 +196,10 @@ export interface AppSettings {
   activeCoatingByForm: Partial<Record<FormId, string>>;
   /** Preferred rendering mode: 'auto' (3D when a 3D coating is active, else 2D), '2d', or '3d' */
   renderModePreference: RenderModePreference;
+  /** Default 2D illustration variant ('fullbody' prefers full-body when available, else standard sprite) */
+  sprite2DVariant: Sprite2DVariant;
+  /** Optional per-form override so portrait/fullbody preference is remembered independently */
+  sprite2DVariantByForm: Partial<Record<FormId, Sprite2DVariant>>;
   /** Whether to show hidden/story boss forms (Siren / Queen Draco) in wheel, top bar, and shortcuts */
   showHiddenForms: boolean;
   /** Automatically watch Windows/OS Downloads folder for newly downloaded model packs */

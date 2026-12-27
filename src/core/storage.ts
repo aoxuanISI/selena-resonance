@@ -7,6 +7,7 @@ import {
   FormId,
   ModelFormat,
   RenderModePreference,
+  Sprite2DVariant,
   VmdMotionAsset,
   VoiceAsset,
   VoiceEventType,
@@ -34,6 +35,10 @@ function isValidRenderModePreference(value: unknown): value is RenderModePrefere
   return value === 'auto' || value === '2d' || value === '3d';
 }
 
+function isValidSprite2DVariant(value: unknown): value is Sprite2DVariant {
+  return value === 'portrait' || value === 'fullbody';
+}
+
 function mergeSettings(raw: Partial<AppSettings> | null | undefined): AppSettings {
   const legacyScale =
     typeof raw?.modelScale === 'number' && Number.isFinite(raw.modelScale)
@@ -56,10 +61,25 @@ function mergeSettings(raw: Partial<AppSettings> | null | undefined): AppSetting
     ? raw.renderModePreference
     : 'auto';
 
+  const sprite2DVariant: Sprite2DVariant = isValidSprite2DVariant(raw?.sprite2DVariant)
+    ? raw.sprite2DVariant
+    : DEFAULT_SETTINGS.sprite2DVariant;
+
+  const sprite2DVariantByForm: Partial<Record<FormId, Sprite2DVariant>> = {};
+  if (raw?.sprite2DVariantByForm && typeof raw.sprite2DVariantByForm === 'object') {
+    for (const [k, v] of Object.entries(raw.sprite2DVariantByForm)) {
+      if (k in ALL_FORMS && isValidSprite2DVariant(v)) {
+        sprite2DVariantByForm[k as FormId] = v;
+      }
+    }
+  }
+
   const merged: AppSettings = {
     ...DEFAULT_SETTINGS,
     ...(raw ?? {}),
     renderModePreference,
+    sprite2DVariant,
+    sprite2DVariantByForm,
     modelScale,
     scale2D,
     scale3D,

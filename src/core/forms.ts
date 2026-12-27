@@ -1206,6 +1206,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     draco_queen: 'builtin',
   },
   renderModePreference: 'auto',
+  sprite2DVariant: 'fullbody',
+  sprite2DVariantByForm: {},
   showHiddenForms: false,
   autoWatchDownloads: true,
   autoRotateShift: false,

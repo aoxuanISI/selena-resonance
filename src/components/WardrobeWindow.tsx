@@ -41,6 +41,11 @@ import {
   VOICE_CATEGORY_LABELS,
 } from '../core/officialVoices';
 import {
+  FORMS_WITH_FULLBODY_SPRITE,
+  resolveEffectiveSprite2DVariant,
+  resolveSpriteUrl,
+} from '../core/spriteMeta';
+import {
   importWebModelFiles,
   importWebVmdFile,
   importWebVoiceBatch,
@@ -174,6 +179,12 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
     () => coatings.filter((c) => c.formId === selectedFormId),
     [coatings, selectedFormId],
   );
+  const selected2DVariant = resolveEffectiveSprite2DVariant(
+    selectedFormId,
+    settings.sprite2DVariant,
+    settings.sprite2DVariantByForm,
+  );
+  const hasSelectedFullbody = FORMS_WITH_FULLBODY_SPRITE.has(selectedFormId);
 
   const totalOfficialLines = useMemo(() => {
     const uniqueIds = new Set<string>();
@@ -499,7 +510,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
             </div>
             <div>
               <h1 className="font-serif text-base font-semibold tracking-wide opera-glow-text">
-                星穹回响 v2.2.1 · 形态涂装馆
+                星穹回响 v{__APP_VERSION__} · 形态涂装馆
               </h1>
               <p className="text-[11px] text-white/60">
                 赛琳娜 · 妖精骑士兰斯洛特 · 德拉科 — 17 套立绘/3D涂装、{totalOfficialLines} 条中/日官方语音与羁绊典藏
@@ -677,7 +688,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                     style={{ borderColor: `${form.theme.primary}66` }}
                   >
                     <img
-                      src={`./sprites/${selectedFormId}.webp`}
+                      src={resolveSpriteUrl(selectedFormId, selected2DVariant)}
                       alt={form.fullName}
                       className="w-full h-full object-contain"
                       draggable={false}
@@ -881,29 +892,77 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {(() => {
-                      const active = (settings.activeCoatingByForm[selectedFormId] ?? 'builtin') === 'builtin';
+                      const isBuiltin = (settings.activeCoatingByForm[selectedFormId] ?? 'builtin') === 'builtin';
+                      const fullbodySelected = isBuiltin && hasSelectedFullbody && selected2DVariant === 'fullbody';
+                      const portraitSelected = isBuiltin && (!hasSelectedFullbody || selected2DVariant === 'portrait');
                       return (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onSelectForm(selectedFormId);
-                            onSelectCoating(selectedFormId, 'builtin');
-                          }}
-                          style={
-                            active
-                              ? { borderColor: form.theme.primary, background: `${form.theme.glow}26` }
-                              : undefined
-                          }
-                          className="p-3 rounded-xl border border-white/10 bg-white/[0.03] text-left flex items-center justify-between hover:border-white/30 transition"
-                        >
-                          <div>
-                            <div className="text-xs font-medium text-white">内置纯 2D 精绘立绘（零透视畸变 · 呼吸眨眼）</div>
-                            <div className="text-[10px] text-white/50 mt-0.5">
-                              呼吸 / 眨眼 / 摸头表情差分 · 拖入 3D 包自动切真 3D
+                        <>
+                          {hasSelectedFullbody && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSelectForm(selectedFormId);
+                                onSelectCoating(selectedFormId, 'builtin');
+                                if (selected2DVariant !== 'fullbody') {
+                                  onUpdateSettings({
+                                    sprite2DVariantByForm: {
+                                      ...settings.sprite2DVariantByForm,
+                                      [selectedFormId]: 'fullbody',
+                                    },
+                                  });
+                                }
+                              }}
+                              style={
+                                fullbodySelected
+                                  ? { borderColor: form.theme.primary, background: `${form.theme.glow}26` }
+                                  : undefined
+                              }
+                              className="p-3 rounded-xl border border-white/10 bg-white/[0.03] text-left flex items-center justify-between hover:border-white/30 transition"
+                            >
+                              <div>
+                                <div className="text-xs font-medium text-white">内置 2D 官方全身立绘（脚底对齐 · 眨眼微笑）</div>
+                                <div className="text-[10px] text-white/50 mt-0.5">
+                                  精修去白边 · 脚底接地微弹与投影 · 闭眼微笑差分 · 透明穿透
+                                </div>
+                              </div>
+                              {fullbodySelected && <Check className="w-4 h-4 shrink-0" style={{ color: form.theme.primary }} />}
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSelectForm(selectedFormId);
+                              onSelectCoating(selectedFormId, 'builtin');
+                              if (hasSelectedFullbody && selected2DVariant !== 'portrait') {
+                                onUpdateSettings({
+                                  sprite2DVariantByForm: {
+                                    ...settings.sprite2DVariantByForm,
+                                    [selectedFormId]: 'portrait',
+                                  },
+                                });
+                              }
+                            }}
+                            style={
+                              portraitSelected
+                                ? { borderColor: form.theme.primary, background: `${form.theme.glow}26` }
+                                : undefined
+                            }
+                            className="p-3 rounded-xl border border-white/10 bg-white/[0.03] text-left flex items-center justify-between hover:border-white/30 transition"
+                          >
+                            <div>
+                              <div className="text-xs font-medium text-white">
+                                {hasSelectedFullbody
+                                  ? '内置纯 2D 近景立绘（半身特写 · 呼吸眨眼）'
+                                  : '内置纯 2D 精绘立绘（零透视畸变 · 呼吸眨眼）'}
+                              </div>
+                              <div className="text-[10px] text-white/50 mt-0.5">
+                                呼吸 / 眨眼 / 摸头表情差分 · 拖入 3D 包自动切真 3D
+                              </div>
                             </div>
-                          </div>
-                          {active && <Check className="w-4 h-4 shrink-0" style={{ color: form.theme.primary }} />}
-                        </button>
+                            {portraitSelected && <Check className="w-4 h-4 shrink-0" style={{ color: form.theme.primary }} />}
+                          </button>
+                        </>
                       );
                     })()}
 

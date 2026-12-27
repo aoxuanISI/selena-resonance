@@ -1,5 +1,5 @@
 import { SELENA_FORMS } from './forms';
-import { FormId, HitZone } from './types';
+import { FormId, HitZone, Sprite2DVariant } from './types';
 
 /** Forms that bundle a pixel-aligned happy/blushing expression sprite (<formId>_happy.webp) */
 export const FORMS_WITH_HAPPY_SPRITE = new Set<FormId>([
@@ -7,6 +7,10 @@ export const FORMS_WITH_HAPPY_SPRITE = new Set<FormId>([
   'capriccio',
   'pianissimo',
   'opera',
+  'melusine_lancer_1',
+  'melusine_lancer_2',
+  'melusine_lancer_3',
+  'melusine_lancer_red',
   'melusine_ruler_1',
   'melusine_ruler_2',
   'melusine_ruler_3',
@@ -14,6 +18,20 @@ export const FORMS_WITH_HAPPY_SPRITE = new Set<FormId>([
   'draco_beast_2',
   'draco_beast_3',
   'draco_alterego',
+]);
+
+/** Forms that additionally bundle a full-body 2D standing sprite (<formId>_fullbody.webp) */
+export const FORMS_WITH_FULLBODY_SPRITE = new Set<FormId>([
+  'draco_beast_1',
+  'draco_beast_2',
+  'draco_beast_3',
+]);
+
+/** Forms whose full-body 2D sprite bundles a pixel-aligned happy/blink expression (<formId>_fullbody_happy.webp) */
+export const FORMS_WITH_FULLBODY_HAPPY_SPRITE = new Set<FormId>([
+  'draco_beast_1',
+  'draco_beast_2',
+  'draco_beast_3',
 ]);
 
 /** Half-body FGO CharaFigure standing sprites (feathered bottom crop) */
@@ -45,10 +63,10 @@ export const FORM_FACE_ANCHORS: Record<FormId, SpriteFaceAnchor | null> = {
   pianissimo: { u: 0.635, v: 0.865, cheekSpan: 0.04, eyeMinV: 0.865, eyeMaxV: 0.904 },
   opera: { u: 0.568, v: 0.856, cheekSpan: 0.04, eyeMinV: 0.867, eyeMaxV: 0.908 },
   siren: null,
-  melusine_lancer_1: { u: 0.537, v: 0.879, cheekSpan: 0.036, eyeMinV: 0.892, eyeMaxV: 0.928 },
+  melusine_lancer_1: { u: 0.537, v: 0.879, cheekSpan: 0.036, eyeMinV: 0.878, eyeMaxV: 0.908 },
   melusine_lancer_2: { u: 0.55, v: 0.873, cheekSpan: 0.034, eyeMinV: 0.879, eyeMaxV: 0.915 },
-  melusine_lancer_3: { u: 0.516, v: 0.648, cheekSpan: 0.026, eyeMinV: 0.658, eyeMaxV: 0.692 },
-  melusine_lancer_red: { u: 0.517, v: 0.649, cheekSpan: 0.026, eyeMinV: 0.659, eyeMaxV: 0.693 },
+  melusine_lancer_3: { u: 0.516, v: 0.648, cheekSpan: 0.026, eyeMinV: 0.635, eyeMaxV: 0.668 },
+  melusine_lancer_red: { u: 0.517, v: 0.649, cheekSpan: 0.026, eyeMinV: 0.636, eyeMaxV: 0.669 },
   melusine_ruler_1: { u: 0.49, v: 0.76, cheekSpan: 0.044, eyeMinV: 0.77, eyeMaxV: 0.833 },
   melusine_ruler_2: { u: 0.412, v: 0.618, cheekSpan: 0.038, eyeMinV: 0.635, eyeMaxV: 0.69 },
   melusine_ruler_3: { u: 0.494, v: 0.58, cheekSpan: 0.036, eyeMinV: 0.598, eyeMaxV: 0.652 },
@@ -58,6 +76,41 @@ export const FORM_FACE_ANCHORS: Record<FormId, SpriteFaceAnchor | null> = {
   draco_alterego: { u: 0.652, v: 0.668, cheekSpan: 0.038, eyeMinV: 0.685, eyeMaxV: 0.75 },
   draco_queen: null,
 };
+
+/** Grid-calibrated face UV centers & tight eye bands for full-body 2D standing sprites (v=1 top, v=0 bottom) */
+export const FULLBODY_FACE_ANCHORS: Partial<Record<FormId, SpriteFaceAnchor>> = {
+  draco_beast_1: { u: 0.592, v: 0.762, cheekSpan: 0.048, eyeMinV: 0.766, eyeMaxV: 0.802 },
+  draco_beast_2: { u: 0.584, v: 0.688, cheekSpan: 0.042, eyeMinV: 0.69, eyeMaxV: 0.724 },
+  draco_beast_3: { u: 0.548, v: 0.844, cheekSpan: 0.034, eyeMinV: 0.854, eyeMaxV: 0.882 },
+};
+
+export function resolveEffectiveSprite2DVariant(
+  formId: FormId,
+  globalVariant: Sprite2DVariant,
+  byForm?: Partial<Record<FormId, Sprite2DVariant>>,
+): Sprite2DVariant {
+  const override = byForm?.[formId];
+  return override === 'portrait' || override === 'fullbody' ? override : globalVariant;
+}
+
+export function isFullbodyActive(formId: FormId, variant: Sprite2DVariant): boolean {
+  return variant === 'fullbody' && FORMS_WITH_FULLBODY_SPRITE.has(formId);
+}
+
+export function resolveSpriteUrl(formId: FormId, variant: Sprite2DVariant): string {
+  return isFullbodyActive(formId, variant)
+    ? `./sprites/${formId}_fullbody.webp`
+    : `./sprites/${formId}.webp`;
+}
+
+export function resolveHappySpriteUrl(formId: FormId, variant: Sprite2DVariant): string | null {
+  if (isFullbodyActive(formId, variant)) {
+    return FORMS_WITH_FULLBODY_HAPPY_SPRITE.has(formId)
+      ? `./sprites/${formId}_fullbody_happy.webp`
+      : null;
+  }
+  return FORMS_WITH_HAPPY_SPRITE.has(formId) ? `./sprites/${formId}_happy.webp` : null;
+}
 
 export interface SpriteAlphaGrid {
   data: Uint8ClampedArray;
@@ -109,7 +162,7 @@ export function classifySpriteUVHitZone(
     const dx = (u - faceAnchor.u) * Math.min(1.35, aspect);
     const dy = v - faceAnchor.v;
     if (Math.hypot(dx, dy) < 0.165) return 'head';
-    if (faceAnchor.v > 0.78 && v >= 0.75) return 'head';
+    if (faceAnchor.v > 0.78 && v >= Math.max(0.75, faceAnchor.v - 0.055)) return 'head';
   } else if (v >= 0.68) {
     return 'head';
   }
