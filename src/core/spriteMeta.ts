@@ -36,6 +36,7 @@ export const FORMS_WITH_FULLBODY_SPRITE = new Set<FormId>([
 export const FORMS_WITH_FULLBODY_HAPPY_SPRITE = new Set<FormId>([
   'melusine_ruler_1',
   'melusine_ruler_2',
+  'melusine_ruler_3',
   'draco_beast_1',
   'draco_beast_2',
   'draco_beast_3',

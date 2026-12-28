@@ -241,7 +241,7 @@ function walkFiles(dir) {
 }
 
 const staleHits = [];
-const staleRe = /v?2\.(?:2\.[12]|3\.0)\b/;
+const staleRe = /v?2\.(?:2\.[12]|3\.0|4\.0)\b/;
 const versionTargets = [
   ...walkFiles(path.join(ROOT, 'src')),
   ...walkFiles(path.join(ROOT, 'electron')),
@@ -260,7 +260,7 @@ for (const file of versionTargets) {
 if (staleHits.length > 0) {
   fail(`Found stale version strings:\n  ${staleHits.join('\n  ')}`);
 } else {
-  pass('Zero stale v2.2.1/v2.2.2/v2.3.0 version strings in src/, electron/, index.html');
+  pass('Zero stale v2.2.1/v2.2.2/v2.3.0/v2.4.0 version strings in src/, electron/, index.html');
 }
 
 // ---------------------------------------------------------------------------
