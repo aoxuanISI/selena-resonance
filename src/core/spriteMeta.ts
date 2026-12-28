@@ -34,6 +34,8 @@ export const FORMS_WITH_FULLBODY_SPRITE = new Set<FormId>([
 
 /** Forms whose full-body 2D sprite bundles a pixel-aligned happy/blink expression (<formId>_fullbody_happy.webp) */
 export const FORMS_WITH_FULLBODY_HAPPY_SPRITE = new Set<FormId>([
+  'melusine_ruler_1',
+  'melusine_ruler_2',
   'draco_beast_1',
   'draco_beast_2',
   'draco_beast_3',
@@ -49,6 +51,16 @@ export const FORMS_WITH_CHIBI_WALK = new Set<FormId>([
   'siren',
   'melusine_lancer_1',
   'melusine_lancer_2',
+  'melusine_lancer_3',
+  'melusine_lancer_red',
+  'melusine_ruler_1',
+  'melusine_ruler_2',
+  'melusine_ruler_3',
+  'draco_beast_1',
+  'draco_beast_2',
+  'draco_beast_3',
+  'draco_alterego',
+  'draco_queen',
 ]);
 
 export const CHIBI_FRAME_COUNT = 4;
