@@ -41,7 +41,10 @@ import {
   VOICE_CATEGORY_LABELS,
 } from '../core/officialVoices';
 import {
+  FORMS_WITH_CHIBI_WALK,
   FORMS_WITH_FULLBODY_SPRITE,
+  isChibiActive,
+  resolveChibiWalkSheetUrl,
   resolveEffectiveSprite2DVariant,
   resolveSpriteUrl,
 } from '../core/spriteMeta';
@@ -185,6 +188,13 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
     settings.sprite2DVariantByForm,
   );
   const hasSelectedFullbody = FORMS_WITH_FULLBODY_SPRITE.has(selectedFormId);
+  const hasSelectedChibi = FORMS_WITH_CHIBI_WALK.has(selectedFormId);
+  const activeDesktopCoatingId = settings.activeCoatingByForm[settings.activeFormId] ?? 'builtin';
+  const activeDesktopCoating = coatings.find((c) => c.id === activeDesktopCoatingId) ?? null;
+  const activeDesktopCustom2D = Boolean(
+    activeDesktopCoating && activeDesktopCoating.id !== 'builtin' && activeDesktopCoating.format === 'sprite2d',
+  );
+  const canStrollDesktop = is3DMode || (!activeDesktopCustom2D && FORMS_WITH_CHIBI_WALK.has(settings.activeFormId));
 
   const totalOfficialLines = useMemo(() => {
     const uniqueIds = new Set<string>();
@@ -684,15 +694,28 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                   }}
                 >
                   <div
-                    className="w-16 h-20 rounded-xl overflow-hidden border shrink-0 bg-black/35 hidden sm:block"
+                    className="w-16 h-20 rounded-xl overflow-hidden border shrink-0 bg-black/35 hidden sm:flex items-center justify-center"
                     style={{ borderColor: `${form.theme.primary}66` }}
                   >
-                    <img
-                      src={resolveSpriteUrl(selectedFormId, selected2DVariant)}
-                      alt={form.fullName}
-                      className="w-full h-full object-contain"
-                      draggable={false}
-                    />
+                    {isChibiActive(selectedFormId, selected2DVariant) ? (
+                      <div
+                        aria-label={`${form.fullName} Q版小人预览`}
+                        className="w-16 h-16 shrink-0"
+                        style={{
+                          backgroundImage: `url("${resolveChibiWalkSheetUrl(selectedFormId)}")`,
+                          backgroundSize: '400% 100%',
+                          backgroundPosition: '0% 0%',
+                          backgroundRepeat: 'no-repeat',
+                        }}
+                      />
+                    ) : (
+                      <img
+                        src={resolveSpriteUrl(selectedFormId, selected2DVariant)}
+                        alt={form.fullName}
+                        className="w-full h-full object-contain"
+                        draggable={false}
+                      />
+                    )}
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -894,7 +917,11 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                     {(() => {
                       const isBuiltin = (settings.activeCoatingByForm[selectedFormId] ?? 'builtin') === 'builtin';
                       const fullbodySelected = isBuiltin && hasSelectedFullbody && selected2DVariant === 'fullbody';
-                      const portraitSelected = isBuiltin && (!hasSelectedFullbody || selected2DVariant === 'portrait');
+                      const chibiSelected = isBuiltin && hasSelectedChibi && selected2DVariant === 'chibi';
+                      const portraitSelected =
+                        isBuiltin &&
+                        selected2DVariant !== 'chibi' &&
+                        (!hasSelectedFullbody || selected2DVariant === 'portrait');
                       return (
                         <>
                           {hasSelectedFullbody && (
@@ -903,14 +930,15 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                               onClick={() => {
                                 onSelectForm(selectedFormId);
                                 onSelectCoating(selectedFormId, 'builtin');
-                                if (selected2DVariant !== 'fullbody') {
-                                  onUpdateSettings({
-                                    sprite2DVariantByForm: {
-                                      ...settings.sprite2DVariantByForm,
-                                      [selectedFormId]: 'fullbody',
-                                    },
-                                  });
-                                }
+                                onUpdateSettings({
+                                  sprite2DVariantByForm: {
+                                    ...settings.sprite2DVariantByForm,
+                                    [selectedFormId]: 'fullbody',
+                                  },
+                                  ...(selectedFormId === settings.activeFormId && settings.movementMode === 'stroll'
+                                    ? { movementMode: 'stationed' }
+                                    : {}),
+                                });
                               }}
                               style={
                                 fullbodySelected
@@ -934,14 +962,19 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                             onClick={() => {
                               onSelectForm(selectedFormId);
                               onSelectCoating(selectedFormId, 'builtin');
-                              if (hasSelectedFullbody && selected2DVariant !== 'portrait') {
-                                onUpdateSettings({
-                                  sprite2DVariantByForm: {
-                                    ...settings.sprite2DVariantByForm,
-                                    [selectedFormId]: 'portrait',
-                                  },
-                                });
-                              }
+                              onUpdateSettings({
+                                ...(hasSelectedFullbody || selected2DVariant === 'chibi'
+                                  ? {
+                                      sprite2DVariantByForm: {
+                                        ...settings.sprite2DVariantByForm,
+                                        [selectedFormId]: hasSelectedFullbody ? 'portrait' : 'fullbody',
+                                      },
+                                    }
+                                  : {}),
+                                ...(selectedFormId === settings.activeFormId && settings.movementMode === 'stroll'
+                                  ? { movementMode: 'stationed' }
+                                  : {}),
+                              });
                             }}
                             style={
                               portraitSelected
@@ -962,6 +995,38 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                             </div>
                             {portraitSelected && <Check className="w-4 h-4 shrink-0" style={{ color: form.theme.primary }} />}
                           </button>
+
+                          {hasSelectedChibi && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSelectForm(selectedFormId);
+                                onSelectCoating(selectedFormId, 'builtin');
+                                onUpdateSettings({
+                                  sprite2DVariantByForm: {
+                                    ...settings.sprite2DVariantByForm,
+                                    [selectedFormId]: 'chibi',
+                                  },
+                                });
+                              }}
+                              style={
+                                chibiSelected
+                                  ? { borderColor: form.theme.primary, background: `${form.theme.glow}26` }
+                                  : undefined
+                              }
+                              className="p-3 rounded-xl border border-white/10 bg-white/[0.03] text-left flex items-center justify-between hover:border-white/30 transition"
+                            >
+                              <div>
+                                <div className="text-xs font-medium text-white">
+                                  内置 2D Q 版小人（4 帧迈步 · 支持任务栏散步）
+                                </div>
+                                <div className="text-[10px] text-white/50 mt-0.5">
+                                  开启脚印按钮或 Alt+Shift+W 即可沿任务栏散步 · 悬停点击即停下互动
+                                </div>
+                              </div>
+                              {chibiSelected && <Check className="w-4 h-4 shrink-0" style={{ color: form.theme.primary }} />}
+                            </button>
+                          )}
                         </>
                       );
                     })()}
@@ -1807,7 +1872,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                     />
                   </div>
                   <div className="flex items-center justify-between gap-2 pt-1">
-                    {is3DMode ? (
+                    {canStrollDesktop ? (
                       <button
                         type="button"
                         onClick={() =>
@@ -1817,11 +1882,16 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                         }
                         className="flex-1 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs text-white transition"
                       >
-                        当前：{settings.movementMode === 'stationed' ? '桌面优雅驻留' : '3D 任务栏自主巡游'}
+                        当前：
+                        {settings.movementMode === 'stationed'
+                          ? '桌面优雅驻留'
+                          : is3DMode
+                            ? '3D 任务栏自主巡游'
+                            : '2D Q 版小人任务栏散步'}
                       </button>
                     ) : (
                       <div className="flex-1 py-1.5 px-3 rounded-xl bg-black/25 border border-white/10 text-[11px] text-white/60">
-                        纯 2D 模式：安静驻留于摆放位置（左键自由拖动）
+                        纯 2D 静态模式：安静驻留于摆放位置（左键自由拖动）
                       </div>
                     )}
                     {onResetView && (
@@ -1845,7 +1915,16 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                     ['Alt + Shift + C', '切换当前角色职阶（Lancer↔Ruler / Beast↔AE）'],
                     ['Alt + 1 ~ 4', '直切当前角色与职阶的各再临 / 形态'],
                     ['Alt + Shift + S', '唤出 / 关闭 三层环形切换轮盘'],
-                    ...(is3DMode ? [['Alt + Shift + W', '切换 3D 桌面驻留 / 任务栏巡游模式']] : []),
+                    ...(canStrollDesktop
+                      ? [
+                          [
+                            'Alt + Shift + W',
+                            is3DMode
+                              ? '切换 3D 桌面驻留 / 任务栏巡游模式'
+                              : '切换高精立绘驻留 / Q 版小人任务栏散步',
+                          ],
+                        ]
+                      : []),
                     ['Alt + Shift + H', '老板键：一键隐身 / 重新唤醒'],
                     ['左键拖拽 / 滚轮', '拖动桌宠位置 / 缩放角色体型'],
                     ['右键 / 双击', '2D 开轮盘 · 3D 拖拽旋转 / 双击开轮盘'],

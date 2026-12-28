@@ -36,7 +36,7 @@ function isValidRenderModePreference(value: unknown): value is RenderModePrefere
 }
 
 function isValidSprite2DVariant(value: unknown): value is Sprite2DVariant {
-  return value === 'portrait' || value === 'fullbody';
+  return value === 'portrait' || value === 'fullbody' || value === 'chibi';
 }
 
 function mergeSettings(raw: Partial<AppSettings> | null | undefined): AppSettings {

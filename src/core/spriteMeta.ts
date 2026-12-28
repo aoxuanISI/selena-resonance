@@ -22,9 +22,14 @@ export const FORMS_WITH_HAPPY_SPRITE = new Set<FormId>([
 
 /** Forms that additionally bundle a full-body 2D standing sprite (<formId>_fullbody.webp) */
 export const FORMS_WITH_FULLBODY_SPRITE = new Set<FormId>([
+  'melusine_ruler_1',
+  'melusine_ruler_2',
+  'melusine_ruler_3',
   'draco_beast_1',
   'draco_beast_2',
   'draco_beast_3',
+  'draco_alterego',
+  'draco_queen',
 ]);
 
 /** Forms whose full-body 2D sprite bundles a pixel-aligned happy/blink expression (<formId>_fullbody_happy.webp) */
@@ -32,7 +37,22 @@ export const FORMS_WITH_FULLBODY_HAPPY_SPRITE = new Set<FormId>([
   'draco_beast_1',
   'draco_beast_2',
   'draco_beast_3',
+  'draco_alterego',
 ]);
+
+/** Forms that bundle a normalized 1024x256 4-frame Q-version chibi walk/hover sprite sheet (chibi/<formId>_walk.webp) */
+export const FORMS_WITH_CHIBI_WALK = new Set<FormId>([
+  'tempest',
+  'capriccio',
+  'pianissimo',
+  'opera',
+  'siren',
+  'melusine_lancer_1',
+  'melusine_lancer_2',
+]);
+
+export const CHIBI_FRAME_COUNT = 4;
+export const CHIBI_WALK_FPS = 7.5;
 
 /** Half-body FGO CharaFigure standing sprites (feathered bottom crop) */
 export const HALF_BODY_FORMS = new Set<FormId>([
@@ -79,10 +99,21 @@ export const FORM_FACE_ANCHORS: Record<FormId, SpriteFaceAnchor | null> = {
 
 /** Grid-calibrated face UV centers & tight eye bands for full-body 2D standing sprites (v=1 top, v=0 bottom) */
 export const FULLBODY_FACE_ANCHORS: Partial<Record<FormId, SpriteFaceAnchor>> = {
+  melusine_ruler_1: { u: 0.442, v: 0.865, cheekSpan: 0.056, eyeMinV: 0.858, eyeMaxV: 0.892 },
+  melusine_ruler_2: { u: 0.432, v: 0.772, cheekSpan: 0.054, eyeMinV: 0.768, eyeMaxV: 0.802 },
+  melusine_ruler_3: { u: 0.494, v: 0.662, cheekSpan: 0.044, eyeMinV: 0.656, eyeMaxV: 0.69 },
   draco_beast_1: { u: 0.592, v: 0.762, cheekSpan: 0.048, eyeMinV: 0.766, eyeMaxV: 0.802 },
   draco_beast_2: { u: 0.584, v: 0.688, cheekSpan: 0.042, eyeMinV: 0.69, eyeMaxV: 0.724 },
   draco_beast_3: { u: 0.548, v: 0.844, cheekSpan: 0.034, eyeMinV: 0.854, eyeMaxV: 0.882 },
+  draco_alterego: { u: 0.584, v: 0.688, cheekSpan: 0.042, eyeMinV: 0.69, eyeMaxV: 0.724 },
 };
+
+export function getAvailable2DVariants(formId: FormId): Sprite2DVariant[] {
+  const list: Sprite2DVariant[] = ['fullbody'];
+  if (FORMS_WITH_FULLBODY_SPRITE.has(formId)) list.push('portrait');
+  if (FORMS_WITH_CHIBI_WALK.has(formId)) list.push('chibi');
+  return list;
+}
 
 export function resolveEffectiveSprite2DVariant(
   formId: FormId,
@@ -90,20 +121,38 @@ export function resolveEffectiveSprite2DVariant(
   byForm?: Partial<Record<FormId, Sprite2DVariant>>,
 ): Sprite2DVariant {
   const override = byForm?.[formId];
-  return override === 'portrait' || override === 'fullbody' ? override : globalVariant;
+  const candidate =
+    override === 'portrait' || override === 'fullbody' || override === 'chibi'
+      ? override
+      : globalVariant;
+  if (candidate === 'chibi' && !FORMS_WITH_CHIBI_WALK.has(formId)) return 'fullbody';
+  if (candidate === 'portrait' && !FORMS_WITH_FULLBODY_SPRITE.has(formId)) return 'fullbody';
+  return candidate;
 }
 
 export function isFullbodyActive(formId: FormId, variant: Sprite2DVariant): boolean {
   return variant === 'fullbody' && FORMS_WITH_FULLBODY_SPRITE.has(formId);
 }
 
+export function isChibiActive(formId: FormId, variant: Sprite2DVariant): boolean {
+  return variant === 'chibi' && FORMS_WITH_CHIBI_WALK.has(formId);
+}
+
+export function resolveChibiWalkSheetUrl(formId: FormId): string | null {
+  return FORMS_WITH_CHIBI_WALK.has(formId) ? `./sprites/chibi/${formId}_walk.webp` : null;
+}
+
 export function resolveSpriteUrl(formId: FormId, variant: Sprite2DVariant): string {
+  if (isChibiActive(formId, variant)) {
+    return `./sprites/chibi/${formId}_walk.webp`;
+  }
   return isFullbodyActive(formId, variant)
     ? `./sprites/${formId}_fullbody.webp`
     : `./sprites/${formId}.webp`;
 }
 
 export function resolveHappySpriteUrl(formId: FormId, variant: Sprite2DVariant): string | null {
+  if (isChibiActive(formId, variant)) return null;
   if (isFullbodyActive(formId, variant)) {
     return FORMS_WITH_FULLBODY_HAPPY_SPRITE.has(formId)
       ? `./sprites/${formId}_fullbody_happy.webp`
@@ -116,28 +165,6 @@ export interface SpriteAlphaGrid {
   data: Uint8ClampedArray;
   width: number;
   height: number;
-}
-
-/** Downsample an illustration's alpha channel onto a compact offscreen buffer for pixel-accurate click-through */
-export function extractSpriteAlphaGrid(img: HTMLImageElement): SpriteAlphaGrid | null {
-  try {
-    const natW = Math.max(1, img.naturalWidth || img.width);
-    const natH = Math.max(1, img.naturalHeight || img.height);
-    const maxW = 256;
-    const scale = Math.min(1, maxW / natW);
-    const w = Math.max(1, Math.round(natW * scale));
-    const h = Math.max(1, Math.round(natH * scale));
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return null;
-    ctx.drawImage(img, 0, 0, w, h);
-    const imgData = ctx.getImageData(0, 0, w, h);
-    return { data: imgData.data, width: w, height: h };
-  } catch {
-    return null;
-  }
 }
 
 export function isSpriteOpaqueAtUV(grid: SpriteAlphaGrid | null, u: number, v: number): boolean {

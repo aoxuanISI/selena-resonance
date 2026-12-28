@@ -2,12 +2,14 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { audioEngine } from '../core/audioEngine';
 import { SELENA_FORMS } from '../core/forms';
 import {
+  CHIBI_FRAME_COUNT,
+  CHIBI_WALK_FPS,
   classifySpriteUVHitZone,
-  extractSpriteAlphaGrid,
   FLOATING_FORMS,
   FORM_FACE_ANCHORS,
   FULLBODY_FACE_ANCHORS,
   HALF_BODY_FORMS,
+  isChibiActive,
   isFullbodyActive,
   isSpriteOpaqueAtUV,
   resolveHappySpriteUrl,
@@ -45,6 +47,9 @@ interface LoadedSpriteLayer {
   aspect: number;
   isHalfBody: boolean;
   isFloating: boolean;
+  isChibi: boolean;
+  chibiImg?: HTMLImageElement;
+  chibiFrameGrids?: (SpriteAlphaGrid | null)[];
   faceAnchor: SpriteFaceAnchor | null;
   alphaGrid: SpriteAlphaGrid | null;
 }
@@ -84,6 +89,56 @@ interface EmoteParticle2D {
   speed: number;
   driftX: number;
   opacity: number;
+}
+
+function extractSpriteAlphaGrid(img: HTMLImageElement): SpriteAlphaGrid | null {
+  try {
+    const natW = Math.max(1, img.naturalWidth || img.width);
+    const natH = Math.max(1, img.naturalHeight || img.height);
+    const maxW = 256;
+    const scale = Math.min(1, maxW / natW);
+    const w = Math.max(1, Math.round(natW * scale));
+    const h = Math.max(1, Math.round(natH * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, w, h);
+    const imgData = ctx.getImageData(0, 0, w, h);
+    return { data: imgData.data, width: w, height: h };
+  } catch {
+    return null;
+  }
+}
+
+function extractChibiFrameAlphaGrids(
+  img: HTMLImageElement,
+  frameCount = CHIBI_FRAME_COUNT,
+): (SpriteAlphaGrid | null)[] {
+  const grids: (SpriteAlphaGrid | null)[] = [];
+  const natW = Math.max(frameCount, img.naturalWidth || img.width);
+  const natH = Math.max(1, img.naturalHeight || img.height);
+  const cellW = Math.floor(natW / frameCount);
+  const targetSize = 128;
+  for (let i = 0; i < frameCount; i++) {
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = targetSize;
+      canvas.height = targetSize;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) {
+        grids.push(null);
+        continue;
+      }
+      ctx.drawImage(img, i * cellW, 0, cellW, natH, 0, 0, targetSize, targetSize);
+      const imgData = ctx.getImageData(0, 0, targetSize, targetSize);
+      grids.push({ data: imgData.data, width: targetSize, height: targetSize });
+    } catch {
+      grids.push(null);
+    }
+  }
+  return grids;
 }
 
 function loadImageElement(url: string): Promise<HTMLImageElement> {
@@ -162,7 +217,7 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
   sprite2DVariant = 'fullbody',
   customImageUrl,
   action,
-  walkFacing: _walkFacing,
+  walkFacing,
   modelScale,
   performanceTier,
   asleep,
@@ -178,6 +233,7 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
 }) => {
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const chibiCanvasRef = useRef<HTMLCanvasElement>(null);
   const imgBoxRef = useRef<HTMLDivElement>(null);
   const breatheWrapRef = useRef<HTMLDivElement>(null);
   const happyImgRef = useRef<HTMLImageElement>(null);
@@ -195,6 +251,18 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
   activeLayerRef.current = activeLayer;
   const actionRef = useRef<ActionState>(action);
   actionRef.current = action;
+  const walkFacingRef = useRef<-1 | 0 | 1>(walkFacing);
+  const needsChibiPaintRef = useRef(false);
+  if (walkFacingRef.current !== walkFacing) {
+    needsChibiPaintRef.current = true;
+  }
+  walkFacingRef.current = walkFacing;
+  const chibiWalkClockRef = useRef(0);
+  const chibiFrameIdxRef = useRef(0);
+  const chibiLastFacingRef = useRef<1 | -1>(1);
+  if (walkFacing !== 0) {
+    chibiLastFacingRef.current = walkFacing;
+  }
   const performanceRef = useRef<PerformanceTier>(performanceTier);
   performanceRef.current = performanceTier;
   const asleepRef = useRef<boolean>(asleep);
@@ -291,6 +359,11 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
       const sidePad = isElectron ? 10 : 32;
       const availW = Math.max(120, sw - sidePad * 2);
       const availH = Math.max(120, sh - topPad - bottomPad);
+      if (layer.isChibi) {
+        const size = Math.min(availH * 0.56, availW * 0.82);
+        const bottomOffset = layer.isFloating ? bottomPad + Math.round(availH * 0.05) : bottomPad;
+        return { width: size, height: size, bottomOffset };
+      }
       const maxH = layer.isHalfBody ? availH * 0.94 : availH * 0.98;
       const maxW = availW * 0.94;
       const height = Math.min(maxH, maxW / Math.max(0.35, layer.aspect));
@@ -377,9 +450,10 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
   useEffect(() => {
     const nonce = ++loadNonceRef.current;
     const form = SELENA_FORMS[formId];
-    const fullbodyActive = !customImageUrl && isFullbodyActive(formId, sprite2DVariant);
+    const chibiActive = !customImageUrl && isChibiActive(formId, sprite2DVariant);
+    const fullbodyActive = !customImageUrl && !chibiActive && isFullbodyActive(formId, sprite2DVariant);
     const spriteUrl = customImageUrl || resolveSpriteUrl(formId, sprite2DVariant);
-    const happyUrl = customImageUrl ? null : resolveHappySpriteUrl(formId, sprite2DVariant);
+    const happyUrl = customImageUrl || chibiActive ? null : resolveHappySpriteUrl(formId, sprite2DVariant);
     const key = `${formId}::${spriteUrl}`;
 
     callbacksRef.current.onModelStatusChange?.({
@@ -395,27 +469,38 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
       .then(([img, happyImg]) => {
         if (nonce !== loadNonceRef.current) return;
 
-        const aspect = (img.naturalWidth || img.width) / Math.max(1, img.naturalHeight || img.height);
+        const aspect = chibiActive
+          ? 1
+          : (img.naturalWidth || img.width) / Math.max(1, img.naturalHeight || img.height);
+        const chibiFrameGrids = chibiActive ? extractChibiFrameAlphaGrids(img, CHIBI_FRAME_COUNT) : undefined;
         const layer: LoadedSpriteLayer = {
           key,
           formId,
           spriteUrl,
           happyUrl: happyImg ? happyUrl : null,
           aspect,
-          isHalfBody: !customImageUrl && !fullbodyActive && HALF_BODY_FORMS.has(formId),
-          isFloating: !customImageUrl && !fullbodyActive && FLOATING_FORMS.has(formId),
+          isHalfBody: !customImageUrl && !fullbodyActive && !chibiActive && HALF_BODY_FORMS.has(formId),
+          isFloating: !customImageUrl && FLOATING_FORMS.has(formId),
+          isChibi: chibiActive,
+          chibiImg: chibiActive ? img : undefined,
+          chibiFrameGrids,
           faceAnchor: customImageUrl
             ? null
-            : fullbodyActive
-              ? (FULLBODY_FACE_ANCHORS[formId] ?? FORM_FACE_ANCHORS[formId])
-              : FORM_FACE_ANCHORS[formId],
-          alphaGrid: extractSpriteAlphaGrid(img),
+            : chibiActive
+              ? { u: 0.5, v: 0.62, cheekSpan: 0.14, eyeMinV: 0.56, eyeMaxV: 0.68 }
+              : fullbodyActive
+                ? (FULLBODY_FACE_ANCHORS[formId] ?? FORM_FACE_ANCHORS[formId])
+                : FORM_FACE_ANCHORS[formId],
+          alphaGrid: chibiActive ? (chibiFrameGrids?.[0] ?? null) : extractSpriteAlphaGrid(img),
         };
 
         happyMixRef.current = 0;
         blushOpacityRef.current = 0;
         bounceAmpRef.current = 0;
         swayAngleRef.current = 0;
+        chibiWalkClockRef.current = 0;
+        chibiFrameIdxRef.current = 0;
+        needsChibiPaintRef.current = chibiActive;
         resetEmotesForForm(formId);
 
         setActiveLayer((current) => {
@@ -443,7 +528,11 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
         callbacksRef.current.onModelStatusChange?.({
           loading: false,
           error: null,
-          label: fullbodyActive ? `${form.shortName} · 2D 官方全身立绘` : `${form.shortName} · 纯 2D 精绘立绘`,
+          label: chibiActive
+            ? `${form.shortName} · Q 版萌系小人`
+            : fullbodyActive
+              ? `${form.shortName} · 2D 官方全身立绘`
+              : `${form.shortName} · 纯 2D 精绘立绘`,
         });
       })
       .catch((err) => {
@@ -508,9 +597,9 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
       const tier = performanceRef.current;
       const minInterval = tier === 'high' ? 0 : tier === 'balanced' ? 1000 / 32 : 1000 / 16;
       const rawDtMs = now - lastTime;
-      if (rawDtMs < minInterval) return;
+      if (rawDtMs < minInterval && !needsChibiPaintRef.current) return;
 
-      const dt = Math.min(0.05, rawDtMs / 1000);
+      const dt = Math.min(0.05, Math.max(0, rawDtMs / 1000));
       lastTime = now;
       elapsed += dt;
 
@@ -521,15 +610,20 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
       const spectrum = audioEngine.getSpectrum();
       const musicEnergy = spectrum.energy;
 
-      // 1. Ultra-gentle in-place breathing + Phase 3A foot-anchored micro-physics (zero horizontal drift/jitter!)
+      // 1. Ultra-gentle in-place breathing + Phase 3A/3B grounded & chibi micro-physics
       if (act !== prevActionRef.current) {
         if (
           (act === 'pat' || act === 'greet') &&
           layer &&
-          !layer.isHalfBody &&
-          !layer.isFloating
+          (layer.isChibi || (!layer.isHalfBody && !layer.isFloating))
         ) {
-          bounceAmpRef.current = act === 'pat' ? 0.022 : 0.014;
+          bounceAmpRef.current = layer.isChibi
+            ? act === 'pat'
+              ? 0.055
+              : 0.032
+            : act === 'pat'
+              ? 0.022
+              : 0.014;
           bouncePhaseRef.current = 0;
         }
         prevActionRef.current = act;
@@ -542,10 +636,62 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
         bounceAmpRef.current = 0;
       }
 
-      const grounded = Boolean(layer && !layer.isHalfBody && !layer.isFloating);
-      const elastic = grounded ? bounceAmpRef.current * Math.sin(bouncePhaseRef.current) : 0;
+      // Advance chibi 4-frame sprite sheet & draw hiDPI cropped frame
+      let hopY = 0;
+      let chibiDrawFacing: 1 | -1 = chibiLastFacingRef.current;
+      if (layer?.isChibi && layer.chibiImg) {
+        const wf = walkFacingRef.current;
+        if (wf !== 0) {
+          chibiLastFacingRef.current = wf;
+          chibiDrawFacing = wf;
+          chibiWalkClockRef.current += dt;
+          const frameIdx = Math.floor(chibiWalkClockRef.current * CHIBI_WALK_FPS) % CHIBI_FRAME_COUNT;
+          chibiFrameIdxRef.current = frameIdx;
+          hopY = layer.isFloating
+            ? Math.sin(elapsed * 2.6) * 5.5
+            : -Math.abs(Math.sin(chibiWalkClockRef.current * CHIBI_WALK_FPS * Math.PI * 0.5)) * 4.5;
+        } else {
+          chibiFrameIdxRef.current = 0;
+          hopY = layer.isFloating ? Math.sin(elapsed * 2.2) * 5.0 : 0;
+        }
+
+        const chibiCanvas = chibiCanvasRef.current;
+        if (chibiCanvas) {
+          const rectW = Math.max(1, chibiCanvas.clientWidth || 256);
+          const rectH = Math.max(1, chibiCanvas.clientHeight || 256);
+          const maxDpr = tier === 'high' ? 2 : tier === 'balanced' ? 1.5 : 1;
+          const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+          const tw = Math.round(rectW * dpr);
+          const th = Math.round(rectH * dpr);
+          if (chibiCanvas.width !== tw || chibiCanvas.height !== th) {
+            chibiCanvas.width = tw;
+            chibiCanvas.height = th;
+          }
+          const cCtx = chibiCanvas.getContext('2d');
+          if (cCtx) {
+            const img = layer.chibiImg;
+            const natW = Math.max(CHIBI_FRAME_COUNT, img.naturalWidth || img.width);
+            const natH = Math.max(1, img.naturalHeight || img.height);
+            const cellW = Math.floor(natW / CHIBI_FRAME_COUNT);
+            const frameIdx = chibiFrameIdxRef.current;
+            cCtx.setTransform(1, 0, 0, 1, 0, 0);
+            cCtx.clearRect(0, 0, tw, th);
+            cCtx.imageSmoothingEnabled = true;
+            cCtx.imageSmoothingQuality = 'high';
+            if (chibiDrawFacing === -1) {
+              cCtx.translate(tw, 0);
+              cCtx.scale(-1, 1);
+            }
+            cCtx.drawImage(img, frameIdx * cellW, 0, cellW, natH, 0, 0, tw, th);
+            needsChibiPaintRef.current = false;
+          }
+        }
+      }
+
+      const bouncy = Boolean(layer && (layer.isChibi || (!layer.isHalfBody && !layer.isFloating)));
+      const elastic = bouncy ? bounceAmpRef.current * Math.sin(bouncePhaseRef.current) : 0;
       const targetSway =
-        grounded && (act === 'perform' || musicEnergy > 0.05)
+        layer && !layer.isHalfBody && (act === 'perform' || musicEnergy > 0.05)
           ? Math.sin(elapsed * 2.6) * (0.45 + Math.min(0.55, musicEnergy * 1.1))
           : 0;
       swayAngleRef.current += (targetSway - swayAngleRef.current) * 0.12;
@@ -554,7 +700,10 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
         const breath = Math.sin(elapsed * 2.05);
         const sy = 1 + breath * 0.005 + elastic;
         const sx = 1 + breath * 0.002 - elastic * 0.45;
-        breatheWrapRef.current.style.transform = `scale(${sx.toFixed(5)}, ${sy.toFixed(5)}) rotate(${swayAngleRef.current.toFixed(3)}deg)`;
+        const floatFullbodyY = layer && !layer.isChibi && layer.isFloating ? Math.sin(elapsed * 1.8) * 4.5 : 0;
+        const totalY = layer?.isChibi ? hopY : floatFullbodyY;
+        const translatePart = Math.abs(totalY) > 0.01 ? `translateY(${totalY.toFixed(2)}px) ` : '';
+        breatheWrapRef.current.style.transform = `${translatePart}scale(${sx.toFixed(5)}, ${sy.toFixed(5)}) rotate(${swayAngleRef.current.toFixed(3)}deg)`;
       }
 
       // 2. Smooth expression crossfade + tight feathered eye blink
@@ -770,14 +919,20 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
     const rect = box.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return { hit: false, zone: 'body' };
 
-    const u = (clientX - rect.left) / rect.width;
+    const uRaw = (clientX - rect.left) / rect.width;
     const v = 1 - (clientY - rect.top) / rect.height;
-    if (u < 0 || u > 1 || v < 0 || v > 1) return { hit: false, zone: 'body' };
+    if (uRaw < 0 || uRaw > 1 || v < 0 || v > 1) return { hit: false, zone: 'body' };
 
-    if (!isSpriteOpaqueAtUV(layer.alphaGrid, u, v)) {
+    const sampleGrid =
+      layer.isChibi && layer.chibiFrameGrids
+        ? (layer.chibiFrameGrids[chibiFrameIdxRef.current] ?? layer.alphaGrid)
+        : layer.alphaGrid;
+    const sampleU = layer.isChibi && chibiLastFacingRef.current === -1 ? 1 - uRaw : uRaw;
+
+    if (!isSpriteOpaqueAtUV(sampleGrid, sampleU, v)) {
       return { hit: false, zone: 'body' };
     }
-    const zone = classifySpriteUVHitZone(layer.formId, u, v, layer.aspect, layer.faceAnchor);
+    const zone = classifySpriteUVHitZone(layer.formId, sampleU, v, layer.aspect, layer.faceAnchor);
     return { hit: true, zone };
   }, []);
 
@@ -928,9 +1083,9 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
   // Soft ambient halo glow (replaces 3D ring & offset auraMesh; fades completely inside window edges!)
   const haloOpacity = checkerBackdrop ? 0.06 : isElectron ? 0.14 : 0.22;
 
-  // Blush oval percentages relative to the exact image box (zero parallax!)
+  // Blush oval percentages relative to the exact image box (zero parallax; skipped on side-profile chibi)
   const renderBlushCoords = (layer: LoadedSpriteLayer | null) => {
-    if (!layer?.faceAnchor) return null;
+    if (!layer?.faceAnchor || layer.isChibi) return null;
     const fa = layer.faceAnchor;
     const heightNorm = Math.max(0.02, fa.cheekSpan * 0.5);
     const widthNorm = Math.max(0.032, (fa.cheekSpan * 0.82) / Math.max(0.35, layer.aspect));
@@ -980,16 +1135,28 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
             transformOrigin: 'center bottom',
           }}
         >
-          <img
-            src={prevLayer.spriteUrl}
-            alt=""
-            draggable={false}
-            className="w-full h-full object-contain pointer-events-none select-none"
-          />
+          {prevLayer.isChibi ? (
+            <div
+              className="w-full h-full pointer-events-none select-none"
+              style={{
+                backgroundImage: `url("${prevLayer.spriteUrl}")`,
+                backgroundSize: '400% 100%',
+                backgroundPosition: '0% 0%',
+                backgroundRepeat: 'no-repeat',
+              }}
+            />
+          ) : (
+            <img
+              src={prevLayer.spriteUrl}
+              alt=""
+              draggable={false}
+              className="w-full h-full object-contain pointer-events-none select-none"
+            />
+          )}
         </div>
       )}
 
-      {/* Active pure 2D sprite box — strict bottom-center anchoring, zero 3D perspective/tilt/warp/stroll */}
+      {/* Active pure 2D sprite box — strict bottom-center anchoring, zero 3D perspective/tilt/warp */}
       {activeLayer && (
         <div
           ref={imgBoxRef}
@@ -1004,21 +1171,22 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
             transition: activeEntered ? 'opacity 280ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
           }}
         >
-          {/* Soft ground contact shadow for grounded full-body 2D sprites */}
-          {!activeLayer.isHalfBody && !activeLayer.isFloating && (
+          {/* Soft ground contact shadow for grounded full-body 2D sprites & chibi characters */}
+          {((!activeLayer.isHalfBody && !activeLayer.isFloating) || activeLayer.isChibi) && (
             <div
               className="absolute left-1/2 -bottom-1 -translate-x-1/2 pointer-events-none rounded-full"
               style={{
-                width: '56%',
-                height: '12px',
-                background:
-                  'radial-gradient(ellipse at center, rgba(6,8,18,0.44) 0%, rgba(6,8,18,0.16) 52%, rgba(6,8,18,0) 78%)',
+                width: activeLayer.isChibi && activeLayer.isFloating ? '38%' : '56%',
+                height: activeLayer.isChibi ? '10px' : '12px',
+                background: activeLayer.isChibi && activeLayer.isFloating
+                  ? 'radial-gradient(ellipse at center, rgba(6,8,18,0.26) 0%, rgba(6,8,18,0.10) 52%, rgba(6,8,18,0) 78%)'
+                  : 'radial-gradient(ellipse at center, rgba(6,8,18,0.44) 0%, rgba(6,8,18,0.16) 52%, rgba(6,8,18,0) 78%)',
                 filter: 'blur(2px)',
               }}
             />
           )}
 
-          {/* Inner breathing box keeps base, happy, blink, & blush locked in the exact same coordinate space */}
+          {/* Inner breathing box keeps base, happy, blink, chibi canvas, & blush locked in the exact same coordinate space */}
           <div
             ref={breatheWrapRef}
             className="relative w-full h-full pointer-events-none"
@@ -1027,40 +1195,50 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
               willChange: 'transform',
             }}
           >
-            {/* Base neutral illustration */}
-            <img
-              src={activeLayer.spriteUrl}
-              alt={SELENA_FORMS[activeLayer.formId].fullName}
-              draggable={false}
-              className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none"
-            />
-
-            {/* Pixel-aligned full happy/blushing expression crossfade */}
-            {activeLayer.happyUrl && (
-              <img
-                ref={happyImgRef}
-                src={activeLayer.happyUrl}
-                alt=""
-                draggable={false}
-                className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none"
-                style={{ opacity: 0 }}
+            {activeLayer.isChibi ? (
+              <canvas
+                ref={chibiCanvasRef}
+                aria-label={`${SELENA_FORMS[activeLayer.formId].fullName} Q版小人`}
+                className="absolute inset-0 w-full h-full pointer-events-none select-none"
               />
-            )}
+            ) : (
+              <>
+                {/* Base neutral illustration */}
+                <img
+                  src={activeLayer.spriteUrl}
+                  alt={SELENA_FORMS[activeLayer.formId].fullName}
+                  draggable={false}
+                  className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none"
+                />
 
-            {/* Pixel-aligned eye-only feathered blink band */}
-            {activeLayer.happyUrl && activeLayer.faceAnchor && (
-              <img
-                ref={blinkImgRef}
-                src={activeLayer.happyUrl}
-                alt=""
-                draggable={false}
-                className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none"
-                style={{
-                  opacity: 0,
-                  maskImage: eyeMask,
-                  WebkitMaskImage: eyeMask,
-                }}
-              />
+                {/* Pixel-aligned full happy/blushing expression crossfade */}
+                {activeLayer.happyUrl && (
+                  <img
+                    ref={happyImgRef}
+                    src={activeLayer.happyUrl}
+                    alt=""
+                    draggable={false}
+                    className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none"
+                    style={{ opacity: 0 }}
+                  />
+                )}
+
+                {/* Pixel-aligned eye-only feathered blink band */}
+                {activeLayer.happyUrl && activeLayer.faceAnchor && (
+                  <img
+                    ref={blinkImgRef}
+                    src={activeLayer.happyUrl}
+                    alt=""
+                    draggable={false}
+                    className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none"
+                    style={{
+                      opacity: 0,
+                      maskImage: eyeMask,
+                      WebkitMaskImage: eyeMask,
+                    }}
+                  />
+                )}
+              </>
             )}
 
             {/* Soft cheek-blush ovals anchored in exact image-percentage coordinates */}

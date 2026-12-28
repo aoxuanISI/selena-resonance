@@ -27,8 +27,10 @@ import {
   pickOfficialVoiceLine,
 } from '../core/officialVoices';
 import {
-  FORMS_WITH_FULLBODY_SPRITE,
+  FORMS_WITH_CHIBI_WALK,
+  getAvailable2DVariants,
   HALF_BODY_FORMS,
+  isChibiActive,
   isFullbodyActive,
   resolveEffectiveSprite2DVariant,
 } from '../core/spriteMeta';
@@ -41,6 +43,7 @@ import {
   FormId,
   HitZone,
   MovementMode,
+  Sprite2DVariant,
   VmdMotionAsset,
   VoiceAsset,
   VoiceEventType,
@@ -120,17 +123,21 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
     label: '',
   });
 
-  // Web-mode Taskbar Stroll preview offset (-30% to +30%)
+  // Web-mode Taskbar Stroll preview offset (-30% to +30%) & interaction pause state
   const [webStrollX, setWebStrollX] = useState(0);
+  const [webStrollPaused, setWebStrollPaused] = useState(false);
   const webStrollDirRef = useRef<1 | -1>(1);
+  const webStrollResumeTimerRef = useRef<number | null>(null);
 
   // Speech bubble state with official line title + CN/JP text
   const [bubble, setBubble] = useState<SpeechBubbleData | null>(null);
   const bubbleTimerRef = useRef<number | null>(null);
 
-  // Electron click-through ref tracking
+  // Electron click-through & stroll-pause tracking
   const overModelRef = useRef(false);
   const overUiRef = useRef(false);
+  const [isOverModelUi, setIsOverModelUi] = useState(false);
+  const [isOverDockUi, setIsOverDockUi] = useState(false);
 
   const activeForm = ALL_FORMS[settings.activeFormId] ?? ALL_FORMS.pianissimo;
   const activeChar = CHARACTERS[activeForm.characterId];
@@ -156,9 +163,16 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
     settings.sprite2DVariant,
     settings.sprite2DVariantByForm,
   );
-  const hasFullbodyVariant = FORMS_WITH_FULLBODY_SPRITE.has(settings.activeFormId);
+  const available2DVariants = getAvailable2DVariants(settings.activeFormId);
+  const canStrollIn2D =
+    !use3DEngine && !custom2DImageUrl && FORMS_WITH_CHIBI_WALK.has(settings.activeFormId);
+  const canStroll = use3DEngine || canStrollIn2D;
+  const effectiveRendered2DVariant: Sprite2DVariant =
+    canStrollIn2D && settings.movementMode === 'stroll' ? 'chibi' : effective2DVariant;
+  const chibiActive =
+    !use3DEngine && !custom2DImageUrl && isChibiActive(settings.activeFormId, effectiveRendered2DVariant);
   const fullbodyActive =
-    !use3DEngine && !custom2DImageUrl && isFullbodyActive(settings.activeFormId, effective2DVariant);
+    !use3DEngine && !custom2DImageUrl && isFullbodyActive(settings.activeFormId, effectiveRendered2DVariant);
 
   const syncElectronHitTest = useCallback(() => {
     if (!window.selenaAPI?.isElectron) return;
@@ -203,6 +217,8 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
   activeCoatingIdRef.current = activeCoatingId;
   const use3DEngineRef = useRef(use3DEngine);
   use3DEngineRef.current = use3DEngine;
+  const canStrollRef = useRef(canStroll);
+  canStrollRef.current = canStroll;
   const stageActionRef = useRef(stageAction);
   stageActionRef.current = stageAction;
 
@@ -229,6 +245,9 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
       if (actionTimerRef.current !== null) {
         window.clearTimeout(actionTimerRef.current);
       }
+      if (webStrollResumeTimerRef.current !== null) {
+        window.clearTimeout(webStrollResumeTimerRef.current);
+      }
     };
   }, []);
 
@@ -254,6 +273,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
   const handlePointerOverModelChange = useCallback(
     (isOver: boolean) => {
       overModelRef.current = isOver;
+      setIsOverModelUi(isOver);
       if (isOver) setDockVisible(true);
       syncElectronHitTest();
     },
@@ -334,6 +354,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
   // Reset hover click-through flag and reactive PMX state whenever switching between 2D and 3D engines
   useEffect(() => {
     overModelRef.current = false;
+    setIsOverModelUi(false);
     if (!use3DEngine) {
       setHasPmxLoaded(false);
     }
@@ -408,19 +429,71 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
     settings.voiceLanguage,
   ]);
 
-  // Pure 2D mode never walks: inform Electron main & auto-reset any persisted stroll state to stationed
+  // Pause stroll cleanly on hover, dock/modal interaction, or pat/greet (resumes 1.5s after leaving while staying in chibi)
+  const shouldPauseStroll =
+    isOverModelUi ||
+    isOverDockUi ||
+    wheelOpen ||
+    musicOpen ||
+    pomodoroOpen ||
+    wardrobeOpen ||
+    stageAction === 'pat' ||
+    stageAction === 'greet';
+
   useEffect(() => {
-    window.selenaAPI?.setStrollAllowed?.(use3DEngine);
-    if (!use3DEngine && settings.movementMode === 'stroll') {
+    const isStrolling = canStroll && settings.movementMode === 'stroll';
+    if (isElectron) {
+      window.selenaAPI?.setStrollPaused?.(isStrolling ? shouldPauseStroll : false);
+      return;
+    }
+
+    if (!isStrolling) {
+      if (webStrollResumeTimerRef.current !== null) {
+        window.clearTimeout(webStrollResumeTimerRef.current);
+        webStrollResumeTimerRef.current = null;
+      }
+      setWebStrollPaused(false);
+      return;
+    }
+
+    if (shouldPauseStroll) {
+      if (webStrollResumeTimerRef.current !== null) {
+        window.clearTimeout(webStrollResumeTimerRef.current);
+        webStrollResumeTimerRef.current = null;
+      }
+      setWebStrollPaused(true);
+    } else if (webStrollResumeTimerRef.current === null) {
+      webStrollResumeTimerRef.current = window.setTimeout(() => {
+        webStrollResumeTimerRef.current = null;
+        setWebStrollPaused(false);
+      }, 1500);
+    }
+  }, [isElectron, canStroll, settings.movementMode, shouldPauseStroll]);
+
+  // Inform Electron main whether current form can stroll (3D model OR built-in Q-version chibi walk sheet)
+  useEffect(() => {
+    window.selenaAPI?.setStrollAllowed?.(canStroll);
+    if (!canStroll && settings.movementMode === 'stroll') {
       onUpdateSettings({ movementMode: 'stationed' });
     }
-  }, [use3DEngine, settings.movementMode, onUpdateSettings]);
+  }, [canStroll, settings.movementMode, onUpdateSettings]);
 
-  // Sync perform & 3D-only stroll actions to unified PetStage
+  // Sync perform & dual-mode stroll actions to unified PetStage
   useEffect(() => {
-    if (use3DEngine && settings.movementMode === 'stroll') {
-      setStageAction('walk');
-      setWalkFacing(webStrollDirRef.current);
+    if (canStroll && settings.movementMode === 'stroll') {
+      if (isElectron) {
+        // In Electron, main process stroll-direction IPC is the single source of truth for walkFacing
+        return;
+      }
+      if (webStrollPaused) {
+        setWalkFacing(0);
+        if (stageActionRef.current === 'walk') {
+          setStageAction('idle');
+        }
+      } else {
+        setStageAction('walk');
+        setWalkFacing(webStrollDirRef.current);
+      }
     } else if (isPerforming || isMusicRhythm) {
       setStageAction('perform');
       setWalkFacing(0);
@@ -428,17 +501,18 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
       setStageAction('idle');
       setWalkFacing(0);
     }
-  }, [use3DEngine, settings.movementMode, isPerforming, isMusicRhythm, setStageAction]);
+  }, [canStroll, isElectron, settings.movementMode, webStrollPaused, isPerforming, isMusicRhythm, setStageAction]);
 
-  // Web-preview simulated taskbar stroll motion (strictly 3D mode only)
+  // Web-preview simulated taskbar stroll motion (3D models & Q-version chibi sheets)
   useEffect(() => {
-    if (isElectron || !use3DEngine || settings.movementMode !== 'stroll') {
+    if (isElectron || !canStroll || settings.movementMode !== 'stroll') {
       setWebStrollX(0);
       return;
     }
+    if (webStrollPaused) return;
     const id = window.setInterval(() => {
       setWebStrollX((prev) => {
-        let next = prev + webStrollDirRef.current * 0.65;
+        let next = prev + webStrollDirRef.current * 0.48;
         if (next > 30) {
           next = 30;
           webStrollDirRef.current = -1;
@@ -452,9 +526,9 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
       });
     }, 32);
     return () => window.clearInterval(id);
-  }, [isElectron, use3DEngine, settings.movementMode]);
+  }, [isElectron, canStroll, settings.movementMode, webStrollPaused]);
 
-  // Electron IPC events from Main Process (global shortcuts, tray menu, 3D stroll turn, fullscreen auto-sleep, speak-official-line)
+  // Electron IPC events from Main Process (global shortcuts, tray menu, stroll turn, fullscreen auto-sleep, speak-official-line)
   useEffect(() => {
     if (!window.selenaAPI?.isElectron) return;
     return window.selenaAPI.onMainEvent((ev) => {
@@ -474,14 +548,16 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
       } else if (ev.type === 'movement-mode-changed' && (ev.payload === 'stationed' || ev.payload === 'stroll')) {
         onUpdateSettings({ movementMode: ev.payload as MovementMode });
       } else if (ev.type === 'stroll-direction') {
-        if (!use3DEngineRef.current) {
+        if (!canStrollRef.current) {
           setWalkFacing(0);
           return;
         }
         const dir = (ev.payload as -1 | 0 | 1) ?? 0;
         setWalkFacing(dir);
         if (dir === 0) {
-          setStageAction('idle');
+          if (stageActionRef.current !== 'pat' && stageActionRef.current !== 'greet') {
+            setStageAction('idle');
+          }
         } else {
           setStageAction('walk');
         }
@@ -494,7 +570,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
         stageRef.current?.stopVmd();
       } else if (ev.type === 'trigger-action' && typeof ev.payload === 'string') {
         const act = ev.payload as ActionState;
-        if (!use3DEngineRef.current && act === 'walk') return;
+        if (!canStrollRef.current && act === 'walk') return;
         setStageAction(act, 3600);
       } else if (ev.type === 'speak-official-line' && ev.payload && typeof ev.payload === 'object') {
         const line = ev.payload as OfficialVoiceLine;
@@ -542,7 +618,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
         const nextClassForm = getNextClassForm(activeFormIdRef.current);
         if (nextClassForm) onSelectForm(nextClassForm);
       } else if (e.altKey && e.shiftKey && e.key.toLowerCase() === 'w') {
-        if (!use3DEngine) return;
+        if (!canStroll) return;
         e.preventDefault();
         onUpdateSettings({
           movementMode: settings.movementMode === 'stationed' ? 'stroll' : 'stationed',
@@ -556,7 +632,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [use3DEngine, onSelectForm, onUpdateSettings, settings.movementMode, contextForms]);
+  }, [canStroll, onSelectForm, onUpdateSettings, settings.movementMode, contextForms]);
 
   const openWardrobe = (initialTab: WardrobeTab = 'forms') => {
     if (window.selenaAPI?.isElectron) {
@@ -616,10 +692,12 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
 
   const enterUi = () => {
     overUiRef.current = true;
+    setIsOverDockUi(true);
     syncElectronHitTest();
   };
   const leaveUi = () => {
     overUiRef.current = false;
+    setIsOverDockUi(false);
     syncElectronHitTest();
   };
 
@@ -800,10 +878,12 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
         </header>
       )}
 
-      {/* Subtle Web Preview Taskbar Strip when 3D Stroll Mode is enabled */}
-      {!isElectron && use3DEngine && settings.movementMode === 'stroll' && (
+      {/* Subtle Web Preview Taskbar Strip when Stroll Mode is enabled */}
+      {!isElectron && canStroll && settings.movementMode === 'stroll' && (
         <div className="fixed bottom-0 left-0 right-0 h-10 bg-black/50 border-t border-white/10 backdrop-blur-md z-10 flex items-center justify-center text-[11px] text-white/55 pointer-events-none">
-          Windows 3D 任务栏巡游模拟区 · {activeChar.shortName} 正在沿桌面底部漫步
+          {use3DEngine
+            ? `Windows 3D 任务栏巡游模拟区 · ${activeChar.shortName} 正在沿桌面底部漫步`
+            : `Windows Q版小人任务栏散步模拟区 · ${activeChar.shortName}${webStrollPaused ? '（已停下互动）' : ' 正在沿桌面底部轻快散步'}`}
         </div>
       )}
 
@@ -812,7 +892,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
         className="absolute inset-0 transition-transform duration-75"
         style={{
           transform:
-            !isElectron && use3DEngine && settings.movementMode === 'stroll'
+            !isElectron && canStroll && settings.movementMode === 'stroll'
               ? `translateX(${webStrollX}vw)`
               : undefined,
         }}
@@ -822,7 +902,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
           formId={settings.activeFormId}
           coating={activeCoating}
           use3DEngine={use3DEngine}
-          sprite2DVariant={effective2DVariant}
+          sprite2DVariant={effectiveRendered2DVariant}
           custom2DImageUrl={custom2DImageUrl}
           action={stageAction}
           walkFacing={walkFacing}
@@ -861,10 +941,10 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
           onClick={() => setBubble(null)}
           className={
             isElectron
-              ? !use3DEngine && !fullbodyActive && HALF_BODY_FORMS.has(settings.activeFormId)
+              ? !use3DEngine && (chibiActive || (!fullbodyActive && HALF_BODY_FORMS.has(settings.activeFormId)))
                 ? 'animate-bubble-in opera-glass pointer-events-auto cursor-pointer fixed top-3 left-1/2 z-30 w-[min(368px,94vw)] px-3 py-2 rounded-2xl flex items-start gap-2'
                 : 'animate-bubble-in opera-glass pointer-events-auto cursor-pointer fixed bottom-[62px] left-1/2 z-30 w-[min(368px,94vw)] px-3 py-2 rounded-2xl flex items-start gap-2'
-              : 'animate-bubble-side opera-glass pointer-events-auto cursor-pointer fixed bottom-20 left-1/2 -translate-x-1/2 md:translate-x-0 md:left-auto md:bottom-auto md:top-24 md:right-5 z-30 w-[min(320px,90vw)] px-3.5 py-2.5 rounded-2xl flex items-start gap-2.5'
+              : 'animate-bubble-side opera-glass pointer-events-auto cursor-pointer fixed bottom-20 inset-x-0 mx-auto md:inset-x-auto md:mx-0 md:bottom-auto md:top-24 md:right-5 z-30 w-[min(320px,90vw)] px-3.5 py-2.5 rounded-2xl flex items-start gap-2.5'
           }
         >
           <div
@@ -983,30 +1063,34 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
             <span className="whitespace-nowrap">{activeForm.shortName}</span>
           </button>
 
-          {!use3DEngine && !custom2DImageUrl && hasFullbodyVariant && (
+          {!use3DEngine && !custom2DImageUrl && available2DVariants.length > 1 && (
             <button
               type="button"
               onClick={() => {
-                const nextVariant = fullbodyActive ? 'portrait' : 'fullbody';
+                const curIdx = available2DVariants.indexOf(effectiveRendered2DVariant);
+                const nextVariant = available2DVariants[(curIdx + 1) % available2DVariants.length];
                 onUpdateSettings({
                   sprite2DVariantByForm: {
                     ...settings.sprite2DVariantByForm,
                     [settings.activeFormId]: nextVariant,
                   },
+                  ...(settings.movementMode === 'stroll' && nextVariant !== 'chibi'
+                    ? { movementMode: 'stationed' as MovementMode }
+                    : {}),
                 });
               }}
-              title={
-                fullbodyActive
-                  ? '当前 2D 官方全身立绘 · 点击切换为近景半身立绘（按形态独立记忆）'
-                  : '当前 2D 近景半身立绘 · 点击切换为官方全身立绘（按形态独立记忆）'
-              }
+              title="切换 2D 显示版本（全身 / 立绘 / Q版 · 按形态独立记忆）"
               className={`shrink-0 whitespace-nowrap px-2 py-1 rounded-full text-[11px] font-medium border transition ${
-                fullbodyActive
+                chibiActive || fullbodyActive
                   ? 'bg-white/20 border-white/30 text-white'
                   : 'bg-white/5 border-white/15 text-white/75 hover:bg-white/15 hover:text-white'
               }`}
             >
-              {fullbodyActive ? '全身' : '立绘'}
+              {effectiveRendered2DVariant === 'chibi'
+                ? 'Q版'
+                : effectiveRendered2DVariant === 'portrait'
+                  ? '立绘'
+                  : '全身'}
             </button>
           )}
 
@@ -1060,7 +1144,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
             <Sparkles className="w-3.5 h-3.5" />
           </button>
 
-          {use3DEngine && (
+          {canStroll && (
             <button
               type="button"
               onClick={() =>
@@ -1068,7 +1152,13 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
                   movementMode: settings.movementMode === 'stationed' ? 'stroll' : 'stationed',
                 })
               }
-              title={settings.movementMode === 'stroll' ? '切回桌面优雅驻留' : '开启 3D 任务栏漫步巡游 (Alt+Shift+W)'}
+              title={
+                settings.movementMode === 'stroll'
+                  ? '切回桌面驻留（恢复高精立绘）'
+                  : use3DEngine
+                    ? '开启 3D 任务栏漫步巡游 (Alt+Shift+W)'
+                    : '开启 Q 版小人任务栏散步 (Alt+Shift+W)'
+              }
               className={`shrink-0 p-2 rounded-full transition ${
                 settings.movementMode === 'stroll'
                   ? 'bg-white/20 text-white'

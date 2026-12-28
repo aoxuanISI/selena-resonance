@@ -38,6 +38,9 @@ const api: SelenaElectronAPI = {
   setStrollAllowed: (allowed: boolean) => {
     ipcRenderer.send('pet:set-stroll-allowed', allowed);
   },
+  setStrollPaused: (paused: boolean) => {
+    ipcRenderer.send('pet:set-stroll-paused', paused);
+  },
   setLaunchOnStartup: (enabled: boolean) => {
     ipcRenderer.send('app:set-launch-on-startup', enabled);
   },

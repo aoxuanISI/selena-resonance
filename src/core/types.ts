@@ -28,7 +28,7 @@ export type ModelFormat = 'sprite2d' | 'pmx' | 'vrm' | 'glb';
 
 export type RenderModePreference = 'auto' | '2d' | '3d';
 
-export type Sprite2DVariant = 'portrait' | 'fullbody';
+export type Sprite2DVariant = 'portrait' | 'fullbody' | 'chibi';
 
 export type PerformanceTier = 'high' | 'balanced' | 'eco';
 
@@ -250,6 +250,7 @@ export interface SelenaElectronAPI {
   openExternalUrl: (url: string) => void;
   setMovementMode: (mode: MovementMode) => void;
   setStrollAllowed: (allowed: boolean) => void;
+  setStrollPaused: (paused: boolean) => void;
   setLaunchOnStartup: (enabled: boolean) => void;
   setAutoSleepOnFullscreen: (enabled: boolean) => void;
   setShowHiddenForms: (show: boolean) => void;

@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ALL_FORMS, CHARACTERS, CHARACTER_ORDER, DEFAULT_SETTINGS, HIDDEN_FORM_IDS } from '../src/core/forms';
+import { FORMS_WITH_CHIBI_WALK } from '../src/core/spriteMeta';
 import type { AppSettings, BondState, CoatingAsset, FormId, MovementMode, VoiceEventType } from '../src/core/types';
 import { detectSelenaFormFromFilename, SelenaAssetStore } from './assetStore';
 
@@ -57,6 +58,8 @@ let strollLockedY = 0;
 let lastAppliedStrollX = Number.NaN;
 let lastStrollTickMs = 0;
 let lastManualDragMs = 0;
+let strollPausedByInteraction = false;
+let strollResumeTimer: NodeJS.Timeout | null = null;
 
 let autoSleepEnabled = true;
 let showHiddenForms = false;
@@ -229,27 +232,40 @@ function openWardrobeWindow(tab = 'forms') {
   });
 }
 
-function computeIs3DModeFromStore(data: ReturnType<SelenaAssetStore['loadAll']>): boolean {
+function computeStrollAllowedFromStore(data: ReturnType<SelenaAssetStore['loadAll']>): boolean {
   const s = data.settings;
-  if (!s || s.renderModePreference === '2d') return false;
+  if (!s) return true;
   const fId = s.activeFormId ?? DEFAULT_SETTINGS.activeFormId;
   const cId = s.activeCoatingByForm?.[fId] ?? 'builtin';
-  if (!cId || cId === 'builtin') return false;
+  if (!cId || cId === 'builtin') {
+    return FORMS_WITH_CHIBI_WALK.has(fId);
+  }
   const coating = data.coatings.find((c) => c.id === cId);
-  return Boolean(coating && (coating.format === 'pmx' || coating.format === 'vrm' || coating.format === 'glb'));
+  if (!coating) return FORMS_WITH_CHIBI_WALK.has(fId);
+  const is3D = coating.format === 'pmx' || coating.format === 'vrm' || coating.format === 'glb';
+  if (is3D) return s.renderModePreference !== '2d' || FORMS_WITH_CHIBI_WALK.has(fId);
+  // Custom static 2D image coatings never walk/slide
+  return false;
 }
 
-function stopStrollLoop() {
+function stopStrollLoop(preservePause = false) {
   if (strollTimer) {
     clearInterval(strollTimer);
     strollTimer = null;
+  }
+  if (!preservePause) {
+    if (strollResumeTimer) {
+      clearTimeout(strollResumeTimer);
+      strollResumeTimer = null;
+    }
+    strollPausedByInteraction = false;
   }
   lastAppliedStrollX = Number.NaN;
   sendToWindow(petWindow, 'stroll-direction', 0);
 }
 
 function startStrollLoop() {
-  stopStrollLoop();
+  stopStrollLoop(true);
   if (!strollAllowed || !petWindow || petWindow.isDestroyed()) return;
 
   const initialBounds = petWindow.getBounds();
@@ -259,7 +275,7 @@ function startStrollLoop() {
   lastAppliedStrollX = Math.round(strollFloatX);
   lastStrollTickMs = Date.now();
   petWindow.setPosition(lastAppliedStrollX, strollLockedY, false);
-  sendToWindow(petWindow, 'stroll-direction', strollDir);
+  sendToWindow(petWindow, 'stroll-direction', strollPausedByInteraction ? 0 : strollDir);
 
   // Authoritative float X accumulator eliminates getPosition()/setPosition() round-trip quantization jitter on 125%/150%/175% Windows DPI
   strollTimer = setInterval(() => {
@@ -271,8 +287,8 @@ function startStrollLoop() {
     const dt = Math.min(0.08, Math.max(0.005, (now - lastStrollTickMs) / 1000));
     lastStrollTickMs = now;
 
-    // Yield smoothly while user is manually dragging the 3D pet window
-    if (now - lastManualDragMs < 850) {
+    // Yield smoothly while user is manually dragging or hovering/interacting with the pet
+    if (strollPausedByInteraction || now - lastManualDragMs < 850) {
       return;
     }
 
@@ -313,6 +329,32 @@ function startStrollLoop() {
       petWindow.setPosition(nextIntX, strollLockedY, false);
     }
   }, 24);
+}
+
+function setStrollPausedState(paused: boolean) {
+  if (paused) {
+    if (strollResumeTimer) {
+      clearTimeout(strollResumeTimer);
+      strollResumeTimer = null;
+    }
+    if (!strollPausedByInteraction) {
+      strollPausedByInteraction = true;
+      if (strollTimer) {
+        sendToWindow(petWindow, 'stroll-direction', 0);
+      }
+    }
+    return;
+  }
+
+  if (!strollPausedByInteraction || strollResumeTimer) return;
+  strollResumeTimer = setTimeout(() => {
+    strollResumeTimer = null;
+    strollPausedByInteraction = false;
+    lastStrollTickMs = Date.now();
+    if (strollTimer && strollPauseTicks === 0 && movementMode === 'stroll') {
+      sendToWindow(petWindow, 'stroll-direction', strollDir);
+    }
+  }, 1500);
 }
 
 function setMovementMode(mode: MovementMode, notifyRenderer = false) {
@@ -492,10 +534,10 @@ function rebuildTrayMenu() {
     },
   ];
 
-  // Only offer Taskbar Stroll when a true 3D model is active (never in legless/static 2D mode)
+  // Offer Taskbar Stroll when a true 3D model OR a built-in Q-version chibi walk sprite is available
   if (strollAllowed) {
     trayItems.push({
-      label: movementMode === 'stroll' ? '切回桌面优雅驻留' : '开启 3D 任务栏漫步巡游 (Alt+Shift+W)',
+      label: movementMode === 'stroll' ? '切回桌面优雅驻留' : '开启任务栏漫步巡游 (Alt+Shift+W)',
       click: () => setMovementMode(movementMode === 'stroll' ? 'stationed' : 'stroll', true),
     });
   }
@@ -632,6 +674,7 @@ function registerIpcHandlers() {
 
   ipcMain.on('pet:set-movement-mode', (_e, mode: MovementMode) => setMovementMode(mode));
   ipcMain.on('pet:set-stroll-allowed', (_e, allowed: boolean) => setStrollAllowedState(allowed));
+  ipcMain.on('pet:set-stroll-paused', (_e, paused: boolean) => setStrollPausedState(Boolean(paused)));
 
   ipcMain.on('app:set-launch-on-startup', (_e, enabled: boolean) => {
     app.setLoginItemSettings({ openAtLogin: enabled });
@@ -663,7 +706,7 @@ function registerIpcHandlers() {
   ipcMain.handle('store:load-all', () => store.loadAll());
   ipcMain.handle('store:save-settings', (_e, settings: AppSettings) => {
     store.saveSettings(settings);
-    setStrollAllowedState(computeIs3DModeFromStore(store.loadAll()));
+    setStrollAllowedState(computeStrollAllowedFromStore(store.loadAll()));
   });
   ipcMain.handle('store:save-bond', (_e, bond: BondState) => {
     store.saveBond(bond);
@@ -912,9 +955,9 @@ app.whenReady().then(() => {
   autoSleepEnabled = initial.settings?.autoSleepOnFullscreen ?? true;
   showHiddenForms = initial.settings?.showHiddenForms ?? false;
   autoWatchDownloads = initial.settings?.autoWatchDownloads ?? true;
-  strollAllowed = computeIs3DModeFromStore(initial);
+  strollAllowed = computeStrollAllowedFromStore(initial);
 
-  // If user upgraded from an older build with stroll persisted while in pure 2D mode, clear it to stationed
+  // If user upgraded from an older build with stroll persisted while on a static custom 2D image, clear it to stationed
   if (!strollAllowed && initial.settings?.movementMode === 'stroll') {
     store.saveSettings({
       ...DEFAULT_SETTINGS,
@@ -954,6 +997,10 @@ app.whenReady().then(() => {
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   stopStrollLoop();
+  if (strollResumeTimer) {
+    clearTimeout(strollResumeTimer);
+    strollResumeTimer = null;
+  }
   stopDownloadsWatcher();
   if (fullscreenTimer) clearInterval(fullscreenTimer);
 });

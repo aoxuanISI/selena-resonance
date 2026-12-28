@@ -51,12 +51,13 @@ function parseAnchorMap(src, constName) {
 }
 
 // ---------------------------------------------------------------------------
-// Check 1: Sprite existence, 1:1 dimensions, anchor opacity, & fullbody fringe
+// Check 1: Sprite existence, 1:1 dimensions, anchor opacity, fringe & chibi sheets
 // ---------------------------------------------------------------------------
 const metaSrc = fs.readFileSync(path.join(ROOT, 'src/core/spriteMeta.ts'), 'utf8');
 const happyIds = parseSetIds(metaSrc, 'FORMS_WITH_HAPPY_SPRITE') ?? [];
 const fullbodyIds = parseSetIds(metaSrc, 'FORMS_WITH_FULLBODY_SPRITE') ?? [];
 const fullbodyHappyIds = parseSetIds(metaSrc, 'FORMS_WITH_FULLBODY_HAPPY_SPRITE') ?? [];
+const chibiWalkIds = parseSetIds(metaSrc, 'FORMS_WITH_CHIBI_WALK') ?? [];
 const baseAnchors = parseAnchorMap(metaSrc, 'FORM_FACE_ANCHORS') ?? {};
 const fullbodyAnchors = parseAnchorMap(metaSrc, 'FULLBODY_FACE_ANCHORS') ?? {};
 
@@ -65,6 +66,7 @@ const payload = {
   happyIds,
   fullbodyIds,
   fullbodyHappyIds,
+  chibiWalkIds,
   baseAnchors,
   fullbodyAnchors,
 };
@@ -123,7 +125,7 @@ for fid in cfg["happyIds"]:
         else:
             checks.append(f"happy1to1:{fid}")
 
-# Fullbody sprites fringe check (< 2.5% bright semi-transparent pixels) & anchors
+# Fullbody sprites: smart fringe check (catches foggy halos like v2.2.2 draco_beast_1 while allowing crisp white hair edges) + chroma residue + anchors
 for fid in cfg["fullbodyIds"]:
     fb = load_rgba(f"{fid}_fullbody.webp")
     if fb is None:
@@ -131,7 +133,7 @@ for fid in cfg["fullbodyIds"]:
     check_anchor(f"{fid}_fullbody", fb, cfg["fullbodyAnchors"].get(fid))
     w, h = fb.size
     px = fb.load()
-    semi = bright = 0
+    semi = bright = gkey = mkey = 0
     for y in range(h):
         for x in range(w):
             r, g, b, a = px[x, y]
@@ -139,11 +141,19 @@ for fid in cfg["fullbodyIds"]:
                 semi += 1
                 if r > 205 and g > 205 and b > 205:
                     bright += 1
+            if a > 20:
+                if g > 140 and g > r * 1.35 and g > b * 1.35:
+                    gkey += 1
+                if r > 140 and b > 140 and r > g * 1.35 and b > g * 1.35:
+                    mkey += 1
     pct = 100.0 * bright / max(1, semi)
-    if pct >= 2.5:
+    chroma_pct = 100.0 * max(gkey, mkey) / max(1, semi)
+    if bright > 1200 and pct >= 2.5:
         errors.append(f"Bright halo fringe too high on {fid}_fullbody.webp: {pct:.2f}% ({bright}/{semi})")
+    elif chroma_pct >= 2.5:
+        errors.append(f"Chroma key residue too high on {fid}_fullbody.webp: {chroma_pct:.2f}% ({max(gkey, mkey)}/{semi})")
     else:
-        checks.append(f"fringe:{fid}_fullbody={pct:.2f}%")
+        checks.append(f"fringe:{fid}_fullbody={pct:.2f}%({bright}px,cr={chroma_pct:.2f}%)")
 
 # Fullbody happy 1:1 dimensions
 for fid in cfg["fullbodyHappyIds"]:
@@ -154,6 +164,45 @@ for fid in cfg["fullbodyHappyIds"]:
             errors.append(f"Dimension mismatch: {fid}_fullbody.webp {fb.size} vs _happy {fbh.size}")
         else:
             checks.append(f"fbhappy1to1:{fid}")
+
+# Chibi 4-frame sheets: strictly 1024x256, 4 non-empty 256x256 cells, clean edges
+for fid in cfg["chibiWalkIds"]:
+    ch = load_rgba(f"chibi/{fid}_walk.webp")
+    if ch is None:
+        continue
+    w, h = ch.size
+    if (w, h) != (1024, 256):
+        errors.append(f"Chibi sheet size mismatch on chibi/{fid}_walk.webp: {w}x{h} (expected 1024x256)")
+        continue
+    px = ch.load()
+    semi = bright = gkey = mkey = 0
+    empty_cells = []
+    for f in range(4):
+        opaque = 0
+        for y in range(256):
+            for x in range(f * 256, (f + 1) * 256):
+                r, g, b, a = px[x, y]
+                if a > 20:
+                    opaque += 1
+                if 10 < a <= 240:
+                    semi += 1
+                    if r > 205 and g > 205 and b > 205:
+                        bright += 1
+                    if g > 140 and g > r * 1.35 and g > b * 1.35:
+                        gkey += 1
+                    if r > 140 and b > 140 and r > g * 1.35 and b > g * 1.35:
+                        mkey += 1
+        if opaque < 4000:
+            empty_cells.append(f"frame{f}={opaque}px")
+    chroma_pct = 100.0 * max(gkey, mkey) / max(1, semi)
+    if empty_cells:
+        errors.append(f"Sparse/empty frame(s) on chibi/{fid}_walk.webp: {', '.join(empty_cells)}")
+    elif bright > 1200:
+        errors.append(f"Bright halo fringe too high on chibi/{fid}_walk.webp: {bright}px")
+    elif chroma_pct >= 2.0:
+        errors.append(f"Chroma key residue too high on chibi/{fid}_walk.webp: {chroma_pct:.2f}%")
+    else:
+        checks.append(f"chibi:{fid}(bf={bright}px,cr={chroma_pct:.2f}%)")
 
 print(json.dumps({"checks": checks, "errors": errors}))
 `;
@@ -168,8 +217,9 @@ try {
     for (const err of res.errors) fail(err);
   } else {
     const fringeSummary = res.checks.filter((c) => c.startsWith('fringe:')).join(', ');
+    const chibiSummary = res.checks.filter((c) => c.startsWith('chibi:')).join(', ');
     pass(
-      `All ${Object.keys(baseAnchors).length} base sprites, ${happyIds.length} happy sprites, ${fullbodyIds.length} fullbody sprites, and ${fullbodyHappyIds.length} fullbody happy sprites verified (${fringeSummary})`,
+      `All ${Object.keys(baseAnchors).length} base sprites, ${happyIds.length} happy sprites, ${fullbodyIds.length} fullbody sprites, ${fullbodyHappyIds.length} fullbody happy sprites, and ${chibiWalkIds.length} chibi walk sheets verified (${fringeSummary}; ${chibiSummary})`,
     );
   }
 } catch (err) {
