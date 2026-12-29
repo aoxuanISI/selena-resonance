@@ -298,6 +298,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
     (line: OfficialVoiceLine, event?: VoiceEventType, actionOverride?: ActionState) => {
       audioEngine.playOfficialLine({
         lineId: line.id,
+        sourceId: line.sourceId,
         formId: line.formId,
         textZh: line.zh,
         textJp: line.jp,
@@ -391,6 +392,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
       const line = pickOfficialVoiceLine(settings.activeFormId, ['switchIn']);
       audioEngine.playOfficialLine({
         lineId: line.id,
+        sourceId: line.sourceId,
         formId: settings.activeFormId,
         textZh: line.zh,
         textJp: line.jp,
@@ -848,7 +850,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
             <button
               type="button"
               onClick={() => openWardrobe('voices')}
-              title="打开官方全语音图鉴（667+ 原版中/日语音）"
+              title="打开官方全语音图鉴（内置 652 句中/日原声）"
               className="px-2.5 py-1 rounded-xl bg-white/5 hover:bg-white/15 text-white/85 flex items-center gap-1 transition"
             >
               <Volume2 className="w-3.5 h-3.5" />

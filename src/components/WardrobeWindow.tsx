@@ -33,6 +33,7 @@ import {
   POETIC_LETTERS,
   SELENA_FORMS,
 } from '../core/forms';
+import { getBundledVoiceMeta, hasBundledVoice } from '../core/bundledVoices';
 import {
   OFFICIAL_VA_INFO,
   OFFICIAL_VOICE_LINES,
@@ -242,6 +243,14 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
     () => voiceFormLines.filter((l) => voiceBoundMap.has(l.id)).length,
     [voiceFormLines, voiceBoundMap],
   );
+  const bundledCountForVoiceForm = useMemo(
+    () => voiceFormLines.filter((l) => hasBundledVoice(l.id, l.sourceId)).length,
+    [voiceFormLines],
+  );
+  const readyAudioCountForVoiceForm = useMemo(
+    () => voiceFormLines.filter((l) => voiceBoundMap.has(l.id) || hasBundledVoice(l.id, l.sourceId)).length,
+    [voiceFormLines, voiceBoundMap],
+  );
 
   const filteredLetters = useMemo(
     () =>
@@ -400,13 +409,14 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
 
   const handlePlayLine = (line: OfficialVoiceLine) => {
     setPlayingLineId(line.id);
-    if (standalone) {
+    if (standalone && !window.selenaAPI?.isElectron) {
       audioEngine.setConfig(settings.soundEnabled, settings.soundVolume, {
         ttsFallbackEnabled: settings.ttsFallbackEnabled,
         voiceLanguage: settings.voiceLanguage,
       });
       audioEngine.playOfficialLine({
         lineId: line.id,
+        sourceId: line.sourceId,
         formId: line.formId,
         textZh: line.zh,
         textJp: line.jp,
@@ -1192,7 +1202,10 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                       <span>无原声时启用系统柔声朗读</span>
                     </label>
 
-                    <div className="flex items-center gap-1 bg-black/30 p-0.5 rounded-lg border border-white/10 text-[11px]">
+                    <div
+                      className="flex items-center gap-1 bg-black/30 p-0.5 rounded-lg border border-white/10 text-[11px]"
+                      title="赛琳娜支持中配（柳知萧）/ 日配（佐藤聪美）双语原声切换；FGO 角色使用官方日配原声"
+                    >
                       <button
                         type="button"
                         onClick={() => onUpdateSettings({ voiceLanguage: 'zh' })}
@@ -1200,7 +1213,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                           settings.voiceLanguage === 'zh' ? 'bg-white/20 text-white' : 'text-white/55'
                         }`}
                       >
-                        中文台词
+                        中配 / 中文
                       </button>
                       <button
                         type="button"
@@ -1209,7 +1222,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                           settings.voiceLanguage === 'jp' ? 'bg-white/20 text-white' : 'text-white/55'
                         }`}
                       >
-                        中+日双语
+                        日配 / 双语
                       </button>
                     </div>
                   </div>
@@ -1236,17 +1249,27 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                   <div className="text-[11px] text-white/65">
                     <span className="text-white/90 font-medium">{OFFICIAL_VA_INFO[voiceFormId].source}</span>
                     {' · '}
-                    已挂载本地原声音频：
-                    <span className="font-mono text-emerald-300">
-                      {boundCountForVoiceForm}/{voiceFormLines.length}
+                    内置官方原声：
+                    <span className="font-mono text-sky-300">
+                      {bundledCountForVoiceForm}/{voiceFormLines.length}
                     </span>
+                    {boundCountForVoiceForm > 0 && (
+                      <>
+                        {' · '}
+                        自定义覆盖：
+                        <span className="font-mono text-emerald-300">
+                          {boundCountForVoiceForm}
+                        </span>
+                        （可播 {readyAudioCountForVoiceForm}/{voiceFormLines.length}）
+                      </>
+                    )}
                     {voiceCharacterId === 'selena' ? (
                       <>
-                        （支持中文台词名 / 英文 Cue ID 自动批量匹配；本机战双客户端可运行{' '}
-                        <span className="font-mono text-sky-200">tools\一键提取战双赛琳娜语音.bat</span> 只读提取）
+                        （支持自定义音频覆盖；本机战双客户端亦可用{' '}
+                        <span className="font-mono text-sky-200">tools\一键提取战双赛琳娜语音.bat</span> 提取无损音频）
                       </>
                     ) : (
-                      <>（支持按中文台词名如「召唤 / 宝具 / 羁绊 Lv.5 / 对话」或编号 SV312/SV390/SV377 自动匹配）</>
+                      <>（已内置官方日配原声；亦可按中文台词名或编号 SV312/SV390/SV377 批量覆盖）</>
                     )}
                   </div>
                   <button
@@ -1307,6 +1330,8 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
               <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
                 {filteredVoiceLines.map((line) => {
                   const bound = voiceBoundMap.get(line.id);
+                  const bundledMeta = getBundledVoiceMeta(line.id, line.sourceId);
+                  const isBundled = bundledMeta.hasZh || bundledMeta.hasJp;
                   const isPlaying = playingLineId === line.id;
                   const fTheme = SELENA_FORMS[line.formId].theme;
                   return (
@@ -1330,11 +1355,15 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                           <span className="text-[10px] text-white/45">
                             {VOICE_CATEGORY_LABELS[line.category]}
                           </span>
-                          {bound && (
+                          {bound ? (
                             <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/25">
-                              已绑定原声
+                              自定义原声
                             </span>
-                          )}
+                          ) : isBundled ? (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-200 border border-sky-400/25">
+                              {bundledMeta.hasZh && bundledMeta.hasJp ? '内置原声 · 中/日' : '内置原声 · 日配'}
+                            </span>
+                          ) : null}
                         </div>
                         <p className="text-xs text-white/90 leading-relaxed">{line.zh}</p>
                         {settings.voiceLanguage === 'jp' && line.jp && (
@@ -1346,7 +1375,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                         <button
                           type="button"
                           onClick={() => handlePlayLine(line)}
-                          title="让赛琳娜演绎此条官方语音"
+                          title="演绎此条官方语音"
                           className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] flex items-center gap-1 transition"
                         >
                           <Play className="w-3 h-3" />
@@ -1358,7 +1387,7 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
                           title="为此条官方语音绑定本地原声 .mp3/.wav"
                           className="px-2 py-1.5 rounded-lg border border-white/15 bg-white/5 hover:bg-white/15 text-white/80 text-[11px] transition"
                         >
-                          {bound ? '更换' : '绑音频'}
+                          {bound ? '更换' : isBundled ? '覆盖音频' : '绑音频'}
                         </button>
                         {bound && (
                           <button

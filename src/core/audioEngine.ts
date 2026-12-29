@@ -1,3 +1,4 @@
+import { resolveBundledVoiceUrl } from './bundledVoices';
 import { FormId, VoiceAsset, VoiceEventType } from './types';
 
 export interface MusicSpectrumData {
@@ -74,9 +75,10 @@ class SelenaAudioEngine {
     }
   }
 
-  /** Play an exact official voice line: 1) bound lineId MP3 -> 2) bound event MP3 -> 3) optional soft TTS + form instrument chord */
+  /** Play an exact official voice line: 1) user custom lineId override -> 2) bundled official VA audio -> 3) event-level custom voice -> 4) form instrument chord + optional TTS */
   public playOfficialLine(params: {
     lineId: string;
+    sourceId?: string;
     formId: FormId;
     textZh: string;
     textJp?: string;
@@ -84,16 +86,23 @@ class SelenaAudioEngine {
     voices: VoiceAsset[];
   }) {
     if (!this.enabled) return;
-    const { lineId, formId, textZh, textJp, event, voices } = params;
+    const { lineId, sourceId, formId, textZh, textJp, event, voices } = params;
 
-    // 1. Exact official lineId audio binding (highest priority)
+    // 1. Exact user custom lineId audio binding (highest priority override)
     const exactMatch = voices.find((v) => v.lineId === lineId);
     if (exactMatch) {
       this.playVoiceUrl(exactMatch.url);
       return;
     }
 
-    // 2. Fallback to event-level custom voice binding
+    // 2. Bundled official VA audio (respects voiceLanguage for bilingual Selena lines; FGO uses JP VA)
+    const bundledUrl = resolveBundledVoiceUrl(lineId, sourceId, this.voiceLanguage);
+    if (bundledUrl) {
+      this.playVoiceUrl(bundledUrl);
+      return;
+    }
+
+    // 3. Fallback to event-level custom voice binding
     if (event) {
       const eventMatches = voices.filter((v) => v.event === event && (!v.formId || v.formId === formId));
       if (eventMatches.length > 0) {
@@ -103,7 +112,7 @@ class SelenaAudioEngine {
       }
     }
 
-    // 3. Soft signature instrument cue + optional gentle TTS vocal reading
+    // 4. Soft signature instrument cue + optional gentle TTS vocal reading (unvoiced story lines)
     if (event?.startsWith('switch_')) {
       this.playFormChord(formId);
     } else if (event === 'touch_instrument') {

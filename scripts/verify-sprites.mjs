@@ -241,7 +241,7 @@ function walkFiles(dir) {
 }
 
 const staleHits = [];
-const staleRe = /v?2\.(?:2\.[12]|3\.0|4\.0)\b/;
+const staleRe = /v?2\.(?:2\.[12]|3\.0|4\.[01])\b/;
 const versionTargets = [
   ...walkFiles(path.join(ROOT, 'src')),
   ...walkFiles(path.join(ROOT, 'electron')),
@@ -260,7 +260,7 @@ for (const file of versionTargets) {
 if (staleHits.length > 0) {
   fail(`Found stale version strings:\n  ${staleHits.join('\n  ')}`);
 } else {
-  pass('Zero stale v2.2.1/v2.2.2/v2.3.0/v2.4.0 version strings in src/, electron/, index.html');
+  pass('Zero stale v2.2.1/v2.2.2/v2.3.0/v2.4.0/v2.4.1 version strings in src/, electron/, index.html');
 }
 
 // ---------------------------------------------------------------------------
@@ -302,6 +302,125 @@ if (fs.existsSync(asarPath)) {
   }
 } else {
   skip('release/win-unpacked/resources/app.asar not present yet (will verify after build:win)');
+}
+
+// ---------------------------------------------------------------------------
+// Check 4: Bundled official voice audio integrity (Opus .ogg + manifest QA)
+// ---------------------------------------------------------------------------
+const bundledPath = path.join(ROOT, 'src/core/bundledVoices.ts');
+if (!fs.existsSync(bundledPath)) {
+  fail('Missing src/core/bundledVoices.ts');
+} else {
+  const bvSrc = fs.readFileSync(bundledPath, 'utf8');
+  const mapMatch = bvSrc.match(/export const BUNDLED_VOICE_MAP[^=]*=\s*\{([\s\S]*?)\};/);
+  if (!mapMatch) {
+    fail('Could not parse BUNDLED_VOICE_MAP in src/core/bundledVoices.ts');
+  } else {
+    const entryRe = /'([^']+)':\s*\{([^}]*)\}/g;
+    const entries = new Map();
+    const uniqueFiles = new Set();
+    let voiceErrors = 0;
+
+    for (const m of mapMatch[1].matchAll(entryRe)) {
+      const key = m[1];
+      const body = m[2];
+      const zhM = body.match(/zh:\s*'([^']+)'/);
+      const jpM = body.match(/jp:\s*'([^']+)'/);
+      const rec = { zh: zhM?.[1] ?? null, jp: jpM?.[1] ?? null };
+      entries.set(key, rec);
+      for (const rel of [rec.zh, rec.jp]) {
+        if (!rel) continue;
+        if (!rel.startsWith('./voices/') || !rel.endsWith('.ogg')) {
+          fail(`Unexpected bundled voice path for ${key}: ${rel}`);
+          voiceErrors += 1;
+          continue;
+        }
+        uniqueFiles.add(rel);
+      }
+    }
+
+    let totalBytes = 0;
+    for (const rel of uniqueFiles) {
+      const abs = path.join(ROOT, 'public', rel.slice(2));
+      if (!fs.existsSync(abs)) {
+        fail(`Missing bundled voice file: public/${rel.slice(2)}`);
+        voiceErrors += 1;
+        continue;
+      }
+      const st = fs.statSync(abs);
+      if (st.size <= 400) {
+        fail(`Bundled voice file too small (${st.size}B): ${rel}`);
+        voiceErrors += 1;
+        continue;
+      }
+      const fd = fs.openSync(abs, 'r');
+      const magic = Buffer.alloc(4);
+      fs.readSync(fd, magic, 0, 4, 0);
+      fs.closeSync(fd);
+      if (magic.toString('ascii') !== 'OggS') {
+        fail(`Invalid OggS magic header on ${rel}`);
+        voiceErrors += 1;
+        continue;
+      }
+      totalBytes += st.size;
+    }
+
+    const selenaExpect = [
+      ['tempest', 77],
+      ['capriccio', 77],
+      ['pianissimo', 82],
+    ];
+    for (const [fid, cnt] of selenaExpect) {
+      for (let i = 1; i <= cnt; i++) {
+        const key = `${fid}-${String(i).padStart(2, '0')}`;
+        const rec = entries.get(key);
+        if (!rec || !rec.zh || !rec.jp) {
+          fail(`Selena bilingual voice missing zh/jp for ${key}`);
+          voiceErrors += 1;
+        }
+      }
+    }
+
+    const fgoExpect = {
+      melusine_lancer_12: 56,
+      melusine_lancer_3: 54,
+      melusine_ruler_12: 69,
+      melusine_ruler_3: 61,
+      draco_12: 87,
+      draco_3: 89,
+    };
+    let fgoTotal = 0;
+    for (const [bank, cnt] of Object.entries(fgoExpect)) {
+      const prefix = `fgo:${bank}:`;
+      let found = 0;
+      for (const [key, rec] of entries.entries()) {
+        if (key.startsWith(prefix)) {
+          if (!rec.jp) {
+            fail(`FGO voice missing jp audio for ${key}`);
+            voiceErrors += 1;
+          }
+          found += 1;
+        }
+      }
+      if (found !== cnt) {
+        fail(`FGO bank ${bank} count mismatch: ${found} (expected ${cnt})`);
+        voiceErrors += 1;
+      }
+      fgoTotal += found;
+    }
+
+    if (entries.size < 652) {
+      fail(`BUNDLED_VOICE_MAP entry count too low: ${entries.size} (expected >= 652)`);
+      voiceErrors += 1;
+    }
+
+    if (voiceErrors === 0) {
+      const sizeMB = totalBytes / (1024 * 1024);
+      pass(
+        `Verified ${entries.size} official voice entries (${uniqueFiles.size} unique Opus .ogg files, ${sizeMB.toFixed(2)} MB; Selena 236x2 CN+JP, FGO ${fgoTotal} JP)`,
+      );
+    }
+  }
 }
 
 if (failures > 0) {

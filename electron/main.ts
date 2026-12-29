@@ -545,7 +545,7 @@ function rebuildTrayMenu() {
   trayItems.push(
     { type: 'separator' },
     {
-      label: '打开「官方全语音图鉴」（667 句中/日台词）',
+      label: '打开「官方全语音图鉴」（内置 652 句原声）',
       click: () => openWardrobeWindow('voices'),
     },
     {
