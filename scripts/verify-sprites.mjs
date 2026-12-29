@@ -73,7 +73,7 @@ const payload = {
 
 const pyScript = `
 import json, os, sys
-from PIL import Image
+from PIL import Image, ImageChops, ImageFilter
 
 cfg = json.loads(sys.argv[1])
 sd = cfg["spritesDir"]
@@ -115,14 +115,45 @@ for fid, anc in cfg["baseAnchors"].items():
     if im is not None:
         check_anchor(fid, im, anc)
 
-# Happy sprites exact 1:1 dimensions
+def check_happy_pair(label, base_im, happy_im):
+    if base_im.size != happy_im.size:
+        errors.append(f"Dimension mismatch: {label} {base_im.size} vs happy {happy_im.size}")
+        return False
+    w, h = base_im.size
+    bp = base_im.load()
+    hp = happy_im.load()
+    alpha_union = ImageChops.lighter(base_im.split()[3], happy_im.split()[3]).point(lambda v: 255 if v > 0 else 0)
+    sw, sh = max(1, (w + 3) // 4), max(1, (h + 3) // 4)
+    # 4x4 BOX average maps even a single opaque pixel (255/16 ~= 15) to > 0; MaxFilter(9) ~= 16px radius
+    near_opaque = alpha_union.resize((sw, sh), Image.BOX).point(lambda v: 255 if v > 0 else 0).filter(ImageFilter.MaxFilter(9)).resize((w, h), Image.NEAREST)
+    npix = near_opaque.load()
+    alpha_diff = 0
+    transp_rgb = 0
+    far_transp_rgb = 0
+    for y in range(h):
+        for x in range(w):
+            r1, g1, b1, a1 = bp[x, y]
+            r2, g2, b2, a2 = hp[x, y]
+            if abs(a1 - a2) > 15:
+                alpha_diff += 1
+            if a1 == 0 and a2 == 0 and max(abs(r1 - r2), abs(g1 - g2), abs(b1 - b2)) > 20:
+                transp_rgb += 1
+                if npix[x, y] == 0:
+                    far_transp_rgb += 1
+    if alpha_diff > 150:
+        errors.append(f"Happy sprite alpha mismatch (shift/ghosting risk) on {label}: {alpha_diff}px (> 150)")
+        return False
+    if far_transp_rgb > 0 or transp_rgb > 1000:
+        errors.append(f"Happy sprite transparent-pixel RGB leak on {label}: total={transp_rgb}px (max 1000), far(>16px)={far_transp_rgb}px (max 0)")
+        return False
+    return True
+
+# Happy sprites exact 1:1 dimensions + zero alpha/transparent-RGB drift
 for fid in cfg["happyIds"]:
     base_im = load_rgba(f"{fid}.webp")
     happy_im = load_rgba(f"{fid}_happy.webp")
     if base_im is not None and happy_im is not None:
-        if base_im.size != happy_im.size:
-            errors.append(f"Dimension mismatch: {fid}.webp {base_im.size} vs {fid}_happy.webp {happy_im.size}")
-        else:
+        if check_happy_pair(f"{fid}.webp", base_im, happy_im):
             checks.append(f"happy1to1:{fid}")
 
 # Fullbody sprites: smart fringe check (catches foggy halos like v2.2.2 draco_beast_1 while allowing crisp white hair edges) + chroma residue + anchors
@@ -155,14 +186,12 @@ for fid in cfg["fullbodyIds"]:
     else:
         checks.append(f"fringe:{fid}_fullbody={pct:.2f}%({bright}px,cr={chroma_pct:.2f}%)")
 
-# Fullbody happy 1:1 dimensions
+# Fullbody happy 1:1 dimensions + zero alpha/transparent-RGB drift
 for fid in cfg["fullbodyHappyIds"]:
     fb = load_rgba(f"{fid}_fullbody.webp")
     fbh = load_rgba(f"{fid}_fullbody_happy.webp")
     if fb is not None and fbh is not None:
-        if fb.size != fbh.size:
-            errors.append(f"Dimension mismatch: {fid}_fullbody.webp {fb.size} vs _happy {fbh.size}")
-        else:
+        if check_happy_pair(f"{fid}_fullbody.webp", fb, fbh):
             checks.append(f"fbhappy1to1:{fid}")
 
 # Chibi 4-frame sheets: strictly 1024x256, 4 non-empty 256x256 cells, clean edges
@@ -241,7 +270,7 @@ function walkFiles(dir) {
 }
 
 const staleHits = [];
-const staleRe = /v?2\.(?:2\.[12]|3\.0|4\.[01])\b/;
+const staleRe = /v?2\.(?:2\.[12]|3\.0|4\.[01]|5\.0)\b/;
 const versionTargets = [
   ...walkFiles(path.join(ROOT, 'src')),
   ...walkFiles(path.join(ROOT, 'electron')),
@@ -260,7 +289,7 @@ for (const file of versionTargets) {
 if (staleHits.length > 0) {
   fail(`Found stale version strings:\n  ${staleHits.join('\n  ')}`);
 } else {
-  pass('Zero stale v2.2.1/v2.2.2/v2.3.0/v2.4.0/v2.4.1 version strings in src/, electron/, index.html');
+  pass('Zero stale v2.2.1/v2.2.2/v2.3.0/v2.4.0/v2.4.1/v2.5.0 version strings in src/, electron/, index.html');
 }
 
 // ---------------------------------------------------------------------------

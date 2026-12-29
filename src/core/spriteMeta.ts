@@ -112,13 +112,13 @@ export const FORM_FACE_ANCHORS: Record<FormId, SpriteFaceAnchor | null> = {
 
 /** Grid-calibrated face UV centers & tight eye bands for full-body 2D standing sprites (v=1 top, v=0 bottom) */
 export const FULLBODY_FACE_ANCHORS: Partial<Record<FormId, SpriteFaceAnchor>> = {
-  melusine_ruler_1: { u: 0.442, v: 0.865, cheekSpan: 0.056, eyeMinV: 0.858, eyeMaxV: 0.892 },
-  melusine_ruler_2: { u: 0.432, v: 0.772, cheekSpan: 0.054, eyeMinV: 0.768, eyeMaxV: 0.802 },
-  melusine_ruler_3: { u: 0.494, v: 0.662, cheekSpan: 0.044, eyeMinV: 0.656, eyeMaxV: 0.69 },
-  draco_beast_1: { u: 0.592, v: 0.762, cheekSpan: 0.048, eyeMinV: 0.766, eyeMaxV: 0.802 },
-  draco_beast_2: { u: 0.584, v: 0.688, cheekSpan: 0.042, eyeMinV: 0.69, eyeMaxV: 0.724 },
-  draco_beast_3: { u: 0.548, v: 0.844, cheekSpan: 0.034, eyeMinV: 0.854, eyeMaxV: 0.882 },
-  draco_alterego: { u: 0.584, v: 0.688, cheekSpan: 0.042, eyeMinV: 0.69, eyeMaxV: 0.724 },
+  melusine_ruler_1: { u: 0.442, v: 0.865, cheekSpan: 0.056, eyeMinV: 0.850, eyeMaxV: 0.896 },
+  melusine_ruler_2: { u: 0.432, v: 0.772, cheekSpan: 0.054, eyeMinV: 0.760, eyeMaxV: 0.806 },
+  melusine_ruler_3: { u: 0.494, v: 0.662, cheekSpan: 0.044, eyeMinV: 0.650, eyeMaxV: 0.694 },
+  draco_beast_1: { u: 0.592, v: 0.762, cheekSpan: 0.048, eyeMinV: 0.748, eyeMaxV: 0.804 },
+  draco_beast_2: { u: 0.584, v: 0.688, cheekSpan: 0.042, eyeMinV: 0.676, eyeMaxV: 0.726 },
+  draco_beast_3: { u: 0.548, v: 0.844, cheekSpan: 0.034, eyeMinV: 0.832, eyeMaxV: 0.878 },
+  draco_alterego: { u: 0.584, v: 0.688, cheekSpan: 0.042, eyeMinV: 0.672, eyeMaxV: 0.728 },
 };
 
 export function getAvailable2DVariants(formId: FormId): Sprite2DVariant[] {

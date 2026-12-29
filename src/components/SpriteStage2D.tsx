@@ -44,6 +44,9 @@ interface LoadedSpriteLayer {
   formId: FormId;
   spriteUrl: string;
   happyUrl: string | null;
+  baseImg: HTMLImageElement;
+  happyImg: HTMLImageElement | null;
+  blinkPatchCanvas: HTMLCanvasElement | null;
   aspect: number;
   isHalfBody: boolean;
   isFloating: boolean;
@@ -177,13 +180,45 @@ function hexNumToCss(hexNum: number, alpha = 1): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-function buildEyeMaskGradient(anchor: SpriteFaceAnchor | null): string {
-  if (!anchor) return 'none';
-  const t0 = Math.max(0, (1 - (anchor.eyeMaxV + 0.01)) * 100);
-  const t1 = Math.max(0, (1 - (anchor.eyeMaxV - 0.006)) * 100);
-  const t2 = Math.min(100, (1 - (anchor.eyeMinV + 0.006)) * 100);
-  const t3 = Math.min(100, (1 - (anchor.eyeMinV - 0.01)) * 100);
-  return `linear-gradient(to bottom, transparent ${t0.toFixed(2)}%, #000 ${t1.toFixed(2)}%, #000 ${t2.toFixed(2)}%, transparent ${t3.toFixed(2)}%)`;
+function buildBlinkPatchCanvas(
+  happyImg: HTMLImageElement | null,
+  anchor: SpriteFaceAnchor | null,
+): HTMLCanvasElement | null {
+  if (!happyImg || !anchor) return null;
+  const w = happyImg.naturalWidth || happyImg.width;
+  const h = happyImg.naturalHeight || happyImg.height;
+  if (w <= 0 || h <= 0) return null;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(happyImg, 0, 0, w, h);
+
+    const cx = anchor.u * w;
+    const cy = (1 - (anchor.eyeMinV + anchor.eyeMaxV) / 2) * h;
+    const rx = Math.max(w * 0.085, anchor.cheekSpan * w * 1.65);
+    const ry = Math.max(h * 0.018, ((anchor.eyeMaxV - anchor.eyeMinV) / 2) * h * 1.25);
+
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(rx, ry);
+    const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    grad.addColorStop(0, 'rgba(0, 0, 0, 1)');
+    grad.addColorStop(0.62, 'rgba(0, 0, 0, 1)');
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, 1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.globalCompositeOperation = 'source-over';
+    return canvas;
+  } catch {
+    return null;
+  }
 }
 
 function drawSparkle(ctx: CanvasRenderingContext2D, r: number) {
@@ -234,12 +269,13 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const chibiCanvasRef = useRef<HTMLCanvasElement>(null);
+  const spriteCanvasRef = useRef<HTMLCanvasElement>(null);
   const imgBoxRef = useRef<HTMLDivElement>(null);
   const breatheWrapRef = useRef<HTMLDivElement>(null);
-  const happyImgRef = useRef<HTMLImageElement>(null);
-  const blinkImgRef = useRef<HTMLImageElement>(null);
   const blushLeftRef = useRef<HTMLDivElement>(null);
   const blushRightRef = useRef<HTMLDivElement>(null);
+  const needsSpritePaintRef = useRef(false);
+  const spritePaintStateRef = useRef({ key: '', w: 0, h: 0, happyQ: -1, blinkQ: -1 });
 
   const [stageSize, setStageSize] = useState({ width: isElectron ? 420 : 1280, height: isElectron ? 540 : 720 });
   const [activeLayer, setActiveLayer] = useState<LoadedSpriteLayer | null>(null);
@@ -473,24 +509,30 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
           ? 1
           : (img.naturalWidth || img.width) / Math.max(1, img.naturalHeight || img.height);
         const chibiFrameGrids = chibiActive ? extractChibiFrameAlphaGrids(img, CHIBI_FRAME_COUNT) : undefined;
+        const faceAnchor = customImageUrl
+          ? null
+          : chibiActive
+            ? { u: 0.5, v: 0.62, cheekSpan: 0.14, eyeMinV: 0.56, eyeMaxV: 0.68 }
+            : fullbodyActive
+              ? (FULLBODY_FACE_ANCHORS[formId] ?? FORM_FACE_ANCHORS[formId])
+              : FORM_FACE_ANCHORS[formId];
+        const blinkPatchCanvas =
+          !chibiActive && happyImg ? buildBlinkPatchCanvas(happyImg, faceAnchor) : null;
         const layer: LoadedSpriteLayer = {
           key,
           formId,
           spriteUrl,
           happyUrl: happyImg ? happyUrl : null,
+          baseImg: img,
+          happyImg: happyImg ?? null,
+          blinkPatchCanvas,
           aspect,
           isHalfBody: !customImageUrl && !fullbodyActive && !chibiActive && HALF_BODY_FORMS.has(formId),
           isFloating: !customImageUrl && FLOATING_FORMS.has(formId),
           isChibi: chibiActive,
           chibiImg: chibiActive ? img : undefined,
           chibiFrameGrids,
-          faceAnchor: customImageUrl
-            ? null
-            : chibiActive
-              ? { u: 0.5, v: 0.62, cheekSpan: 0.14, eyeMinV: 0.56, eyeMaxV: 0.68 }
-              : fullbodyActive
-                ? (FULLBODY_FACE_ANCHORS[formId] ?? FORM_FACE_ANCHORS[formId])
-                : FORM_FACE_ANCHORS[formId],
+          faceAnchor,
           alphaGrid: chibiActive ? (chibiFrameGrids?.[0] ?? null) : extractSpriteAlphaGrid(img),
         };
 
@@ -501,6 +543,8 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
         chibiWalkClockRef.current = 0;
         chibiFrameIdxRef.current = 0;
         needsChibiPaintRef.current = chibiActive;
+        needsSpritePaintRef.current = !chibiActive;
+        spritePaintStateRef.current.key = '';
         resetEmotesForForm(formId);
 
         setActiveLayer((current) => {
@@ -550,9 +594,10 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
       });
   }, [formId, sprite2DVariant, customImageUrl, resetEmotesForForm, spawnBurst]);
 
-  // Spawn soft localized sparkle when entering pat or perform action
+  // Spawn soft localized sparkle when entering pat or Selena-exclusive perform action
   useEffect(() => {
-    if (action === 'pat' || action === 'perform') {
+    const isSelenaPerform = action === 'perform' && SELENA_FORMS[formId].characterId === 'selena';
+    if (action === 'pat' || isSelenaPerform) {
       const now = performance.now();
       if (now - lastSparkRef.current > 600) {
         lastSparkRef.current = now;
@@ -597,7 +642,7 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
       const tier = performanceRef.current;
       const minInterval = tier === 'high' ? 0 : tier === 'balanced' ? 1000 / 32 : 1000 / 16;
       const rawDtMs = now - lastTime;
-      if (rawDtMs < minInterval && !needsChibiPaintRef.current) return;
+      if (rawDtMs < minInterval && !needsChibiPaintRef.current && !needsSpritePaintRef.current) return;
 
       const dt = Math.min(0.05, Math.max(0, rawDtMs / 1000));
       lastTime = now;
@@ -607,6 +652,8 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
       const act = actionRef.current;
       const fId = formIdRef.current;
       const form = SELENA_FORMS[fId];
+      const isSelena = form.characterId === 'selena';
+      const effectivePerform = isSelena && act === 'perform';
       const spectrum = audioEngine.getSpectrum();
       const musicEnergy = spectrum.energy;
 
@@ -691,7 +738,7 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
       const bouncy = Boolean(layer && (layer.isChibi || (!layer.isHalfBody && !layer.isFloating)));
       const elastic = bouncy ? bounceAmpRef.current * Math.sin(bouncePhaseRef.current) : 0;
       const targetSway =
-        layer && !layer.isHalfBody && (act === 'perform' || musicEnergy > 0.05)
+        layer && !layer.isHalfBody && isSelena && (effectivePerform || musicEnergy > 0.05)
           ? Math.sin(elapsed * 2.6) * (0.45 + Math.min(0.55, musicEnergy * 1.1))
           : 0;
       swayAngleRef.current += (targetSway - swayAngleRef.current) * 0.12;
@@ -706,31 +753,81 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
         breatheWrapRef.current.style.transform = `${translatePart}scale(${sx.toFixed(5)}, ${sy.toFixed(5)}) rotate(${swayAngleRef.current.toFixed(3)}deg)`;
       }
 
-      // 2. Smooth expression crossfade + tight feathered eye blink
-      const hasHappy = Boolean(layer?.happyUrl);
-      const targetHappy = hasHappy
-        ? act === 'pat'
+      // 2. Single-canvas zero-flicker expression crossfade + crisp anime eye blink
+      const hasHappy = Boolean(layer?.happyImg);
+      const targetHappy =
+        hasHappy && (act === 'pat' || act === 'greet' || effectivePerform || (isSelena && musicEnergy > 0.16))
           ? 1.0
-          : act === 'greet'
-            ? 0.94
-            : act === 'perform'
-              ? 0.82
-              : musicEnergy > 0.16
-                ? 0.62
-                : 0
-        : 0;
-      happyMixRef.current += (targetHappy - happyMixRef.current) * 0.16;
-
-      const blinkCycle = elapsed % 4.4;
-      const blinkRaw =
-        hasHappy && blinkCycle > 4.22 ? Math.sin(((blinkCycle - 4.22) / 0.18) * Math.PI) : 0;
-
-      if (happyImgRef.current) {
-        happyImgRef.current.style.opacity = happyMixRef.current.toFixed(3);
+          : 0;
+      const step = dt / 0.085;
+      if (happyMixRef.current < targetHappy) {
+        happyMixRef.current = Math.min(targetHappy, happyMixRef.current + step);
+      } else if (happyMixRef.current > targetHappy) {
+        happyMixRef.current = Math.max(targetHappy, happyMixRef.current - step);
       }
-      if (blinkImgRef.current) {
-        const blinkOpacity = Math.max(0, Math.min(1, blinkRaw * (1 - happyMixRef.current)));
-        blinkImgRef.current.style.opacity = blinkOpacity.toFixed(3);
+
+      const blinkCycle = elapsed % 4.6;
+      let blinkOpacity = 0;
+      if (hasHappy && tier !== 'eco' && happyMixRef.current <= 0.02 && blinkCycle > 4.43) {
+        const u = blinkCycle - 4.43;
+        if (u < 0.04) {
+          blinkOpacity = u / 0.04;
+        } else if (u < 0.115) {
+          blinkOpacity = 1.0;
+        } else {
+          blinkOpacity = Math.max(0, (0.17 - u) / 0.055);
+        }
+      }
+
+      if (layer && !layer.isChibi) {
+        const spriteCanvas = spriteCanvasRef.current;
+        if (spriteCanvas) {
+          const rectW = Math.max(1, spriteCanvas.clientWidth || 1);
+          const rectH = Math.max(1, spriteCanvas.clientHeight || 1);
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          const tw = Math.round(rectW * dpr);
+          const th = Math.round(rectH * dpr);
+          const happyQ = Math.round(happyMixRef.current * 100);
+          const blinkQ = Math.round(blinkOpacity * 100);
+          const ps = spritePaintStateRef.current;
+
+          if (
+            needsSpritePaintRef.current ||
+            ps.key !== layer.key ||
+            ps.w !== tw ||
+            ps.h !== th ||
+            ps.happyQ !== happyQ ||
+            ps.blinkQ !== blinkQ
+          ) {
+            if (spriteCanvas.width !== tw || spriteCanvas.height !== th) {
+              spriteCanvas.width = tw;
+              spriteCanvas.height = th;
+            }
+            const sCtx = spriteCanvas.getContext('2d');
+            if (sCtx) {
+              sCtx.setTransform(1, 0, 0, 1, 0, 0);
+              sCtx.clearRect(0, 0, tw, th);
+              sCtx.imageSmoothingEnabled = true;
+              sCtx.imageSmoothingQuality = 'high';
+              sCtx.globalAlpha = 1;
+              sCtx.drawImage(layer.baseImg, 0, 0, tw, th);
+              if (happyMixRef.current > 0.005 && layer.happyImg) {
+                sCtx.globalAlpha = happyMixRef.current;
+                sCtx.drawImage(layer.happyImg, 0, 0, tw, th);
+              } else if (blinkOpacity > 0.005 && (layer.blinkPatchCanvas ?? layer.happyImg)) {
+                sCtx.globalAlpha = blinkOpacity;
+                sCtx.drawImage(layer.blinkPatchCanvas ?? layer.happyImg!, 0, 0, tw, th);
+              }
+              sCtx.globalAlpha = 1;
+              ps.key = layer.key;
+              ps.w = tw;
+              ps.h = th;
+              ps.happyQ = happyQ;
+              ps.blinkQ = blinkQ;
+              needsSpritePaintRef.current = false;
+            }
+          }
+        }
       }
 
       // 3. Supplementary cheek blush locked strictly inside the same coordinate frame
@@ -878,7 +975,13 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
 
         const heartActive = act === 'pat' ? 1 : act === 'greet' ? 0.55 : 0;
         const noteActive =
-          act === 'perform' ? 1 : musicEnergy > 0.06 ? Math.min(1, 0.45 + musicEnergy * 1.35) : act === 'pat' ? 0.5 : 0;
+          effectivePerform
+            ? 1
+            : isSelena && musicEnergy > 0.06
+              ? Math.min(1, 0.45 + musicEnergy * 1.35)
+              : act === 'pat'
+                ? 0.5
+                : 0;
 
         for (const em of emotesRef.current) {
           const activeLevel = em.kind === 'heart' ? heartActive : noteActive;
@@ -1101,7 +1204,6 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
   };
 
   const blushCoords = renderBlushCoords(activeLayer);
-  const eyeMask = activeLayer?.happyUrl ? buildEyeMaskGradient(activeLayer.faceAnchor) : 'none';
 
   return (
     <div
@@ -1186,7 +1288,7 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
             />
           )}
 
-          {/* Inner breathing box keeps base, happy, blink, chibi canvas, & blush locked in the exact same coordinate space */}
+          {/* Inner breathing box keeps sprite/chibi canvas & blush locked in the exact same coordinate space */}
           <div
             ref={breatheWrapRef}
             className="relative w-full h-full pointer-events-none"
@@ -1202,43 +1304,11 @@ export const SpriteStage2D: React.FC<SpriteStage2DProps> = ({
                 className="absolute inset-0 w-full h-full pointer-events-none select-none"
               />
             ) : (
-              <>
-                {/* Base neutral illustration */}
-                <img
-                  src={activeLayer.spriteUrl}
-                  alt={SELENA_FORMS[activeLayer.formId].fullName}
-                  draggable={false}
-                  className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none"
-                />
-
-                {/* Pixel-aligned full happy/blushing expression crossfade */}
-                {activeLayer.happyUrl && (
-                  <img
-                    ref={happyImgRef}
-                    src={activeLayer.happyUrl}
-                    alt=""
-                    draggable={false}
-                    className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none"
-                    style={{ opacity: 0 }}
-                  />
-                )}
-
-                {/* Pixel-aligned eye-only feathered blink band */}
-                {activeLayer.happyUrl && activeLayer.faceAnchor && (
-                  <img
-                    ref={blinkImgRef}
-                    src={activeLayer.happyUrl}
-                    alt=""
-                    draggable={false}
-                    className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none"
-                    style={{
-                      opacity: 0,
-                      maskImage: eyeMask,
-                      WebkitMaskImage: eyeMask,
-                    }}
-                  />
-                )}
-              </>
+              <canvas
+                ref={spriteCanvasRef}
+                aria-label={SELENA_FORMS[activeLayer.formId].fullName}
+                className="absolute inset-0 w-full h-full pointer-events-none select-none"
+              />
             )}
 
             {/* Soft cheek-blush ovals anchored in exact image-percentage coordinates */}

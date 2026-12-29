@@ -1446,26 +1446,40 @@ export const WardrobeWindow: React.FC<WardrobeWindowProps> = ({
             <div className="space-y-5">
               <div>
                 <h3 className="text-xs font-semibold text-white/80 mb-2.5">内置形态演绎动作</h3>
-                <div className={`grid grid-cols-1 ${is3DMode ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-2.5`}>
-                  {[
-                    { action: 'idle' as ActionState, title: '优雅待机', desc: '原地柔和呼吸与眨眼（3D 含视线跟随）' },
-                    { action: 'perform' as ActionState, title: '专属乐器演奏', desc: '乐韵律动与流光特效' },
-                    { action: 'pat' as ActionState, title: '摸头回应', desc: '害羞微笑与官方语音' },
+                {(() => {
+                  const activeDesktopIsSelena = getCharacterOfForm(settings.activeFormId) === 'selena';
+                  const motionCards: Array<{ action: ActionState; title: string; desc: string }> = [
+                    { action: 'idle', title: '优雅待机', desc: '原地柔和呼吸与眨眼（3D 含视线跟随）' },
+                    ...(activeDesktopIsSelena
+                      ? [{ action: 'perform' as ActionState, title: '专属乐器演奏', desc: '赛琳娜专属乐韵律动与流光特效' }]
+                      : []),
+                    { action: 'pat', title: '摸头回应', desc: '害羞微笑与官方语音' },
                     ...(is3DMode
                       ? [{ action: 'walk' as ActionState, title: '轻盈漫步 (3D)', desc: '3D 模型任务栏巡游步态展示' }]
                       : []),
-                  ].map((item) => (
-                    <button
-                      key={item.action}
-                      type="button"
-                      onClick={() => onTriggerAction(item.action)}
-                      className="p-3.5 rounded-2xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.09] hover:border-white/30 text-left transition"
-                    >
-                      <div className="text-xs font-semibold text-white">{item.title}</div>
-                      <div className="text-[11px] text-white/55 mt-1">{item.desc}</div>
-                    </button>
-                  ))}
-                </div>
+                  ];
+                  const gridColsClass =
+                    motionCards.length >= 4
+                      ? 'sm:grid-cols-4'
+                      : motionCards.length === 3
+                        ? 'sm:grid-cols-3'
+                        : 'sm:grid-cols-2';
+                  return (
+                    <div className={`grid grid-cols-1 ${gridColsClass} gap-2.5`}>
+                      {motionCards.map((item) => (
+                        <button
+                          key={item.action}
+                          type="button"
+                          onClick={() => onTriggerAction(item.action)}
+                          className="p-3.5 rounded-2xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.09] hover:border-white/30 text-left transition"
+                        >
+                          <div className="text-xs font-semibold text-white">{item.title}</div>
+                          <div className="text-[11px] text-white/55 mt-1">{item.desc}</div>
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="p-4 rounded-2xl border border-white/10 bg-white/[0.03] space-y-3">

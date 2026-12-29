@@ -141,7 +141,14 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
 
   const activeForm = ALL_FORMS[settings.activeFormId] ?? ALL_FORMS.pianissimo;
   const activeChar = CHARACTERS[activeForm.characterId];
+  const isSelena = activeForm.characterId === 'selena';
   const contextForms = getVisibleFormsForContext(activeForm.id, settings.showHiddenForms);
+
+  useEffect(() => {
+    if (!isSelena) {
+      setIsPerforming(false);
+    }
+  }, [isSelena]);
 
   const activeCoatingId = settings.activeCoatingByForm[settings.activeFormId] ?? 'builtin';
   const activeCoating = coatings.find((c) => c.id === activeCoatingId) ?? null;
@@ -306,15 +313,20 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
         voices: voicesRef.current,
       });
 
-      const derivedAction: ActionState =
+      const lineIsSelena = getCharacterOfForm(line.formId) === 'selena';
+      const rawAction: ActionState =
         actionOverride ??
         (line.trigger === 'patHead' || line.trigger === 'affection'
           ? 'pat'
           : line.trigger === 'instrument'
-            ? 'perform'
+            ? lineIsSelena
+              ? 'perform'
+              : 'greet'
             : line.trigger === 'dragLift'
               ? 'drag'
               : 'greet');
+      const derivedAction: ActionState =
+        rawAction === 'perform' && !lineIsSelena ? 'greet' : rawAction;
       setStageAction(derivedAction, derivedAction === 'perform' ? 4400 : 2800);
 
       showBubble({ title: line.title, zh: line.zh, jp: line.jp }, 6800);
@@ -330,8 +342,9 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
         speakOfficialLine(line, 'pat_head', 'pat');
         onGainBond(4, { interaction: true });
       } else if (zone === 'instrument') {
+        const isSel = getCharacterOfForm(fId) === 'selena';
         const line = pickOfficialVoiceLine(fId, ['instrument']);
-        speakOfficialLine(line, 'touch_instrument', 'perform');
+        speakOfficialLine(line, 'touch_instrument', isSel ? 'perform' : 'greet');
         onGainBond(5, { interaction: true });
       } else {
         const line = pickOfficialVoiceLine(fId, ['touchBody', 'idle', 'affection']);
@@ -496,14 +509,14 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
         setStageAction('walk');
         setWalkFacing(webStrollDirRef.current);
       }
-    } else if (isPerforming || isMusicRhythm) {
+    } else if (isSelena && (isPerforming || isMusicRhythm)) {
       setStageAction('perform');
       setWalkFacing(0);
     } else {
       setStageAction('idle');
       setWalkFacing(0);
     }
-  }, [canStroll, isElectron, settings.movementMode, webStrollPaused, isPerforming, isMusicRhythm, setStageAction]);
+  }, [canStroll, isElectron, isSelena, settings.movementMode, webStrollPaused, isPerforming, isMusicRhythm, setStageAction]);
 
   // Web-preview simulated taskbar stroll motion (3D models & Q-version chibi sheets)
   useEffect(() => {
@@ -573,6 +586,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
       } else if (ev.type === 'trigger-action' && typeof ev.payload === 'string') {
         const act = ev.payload as ActionState;
         if (!canStrollRef.current && act === 'walk') return;
+        if (act === 'perform' && getCharacterOfForm(activeFormIdRef.current) !== 'selena') return;
         setStageAction(act, 3600);
       } else if (ev.type === 'speak-official-line' && ev.payload && typeof ev.payload === 'object') {
         const line = ev.payload as OfficialVoiceLine;
@@ -688,7 +702,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
         return;
       }
     }
-    setStageAction('perform', 4500);
+    setStageAction(isSelena ? 'perform' : 'greet', 4500);
     showBubble({ title: '即兴演绎', zh: '当前为纯 2D 精绘立绘模式；导入 .pmx 模型后即可完整演绎 .vmd 3D 动作哦。' });
   };
 
@@ -1026,7 +1040,7 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
               settings.activeFormId,
               phase === 'focus' ? ['rest', 'system'] : ['switchIn', 'touchBody'],
             );
-            speakOfficialLine(line, 'pomodoro_done', 'perform');
+            speakOfficialLine(line, 'pomodoro_done', isSelena ? 'perform' : 'greet');
             if (phase === 'focus') {
               onGainBond(18, { pomodoro: true });
             }
@@ -1125,26 +1139,28 @@ export const PetOverlay: React.FC<PetOverlayProps> = ({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => {
-              const next = !isPerforming;
-              setIsPerforming(next);
-              if (next) {
-                const line = pickOfficialVoiceLine(settings.activeFormId, ['instrument']);
-                speakOfficialLine(line, 'touch_instrument', 'perform');
-                onGainBond(3);
-              }
-            }}
-            title="专属乐器演奏姿态"
-            className={`shrink-0 p-2 rounded-full transition ${
-              isPerforming || isMusicRhythm
-                ? 'bg-white/20 text-white'
-                : 'text-white/75 hover:bg-white/10 hover:text-white'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-          </button>
+          {isSelena && (
+            <button
+              type="button"
+              onClick={() => {
+                const next = !isPerforming;
+                setIsPerforming(next);
+                if (next) {
+                  const line = pickOfficialVoiceLine(settings.activeFormId, ['instrument']);
+                  speakOfficialLine(line, 'touch_instrument', 'perform');
+                  onGainBond(3);
+                }
+              }}
+              title="专属乐器演奏姿态（赛琳娜独占）"
+              className={`shrink-0 p-2 rounded-full transition ${
+                isPerforming || isMusicRhythm
+                  ? 'bg-white/20 text-white'
+                  : 'text-white/75 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+            </button>
+          )}
 
           {canStroll && (
             <button
